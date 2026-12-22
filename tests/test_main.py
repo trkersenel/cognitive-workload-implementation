@@ -7,12 +7,11 @@ def test_info_lists_models_and_open_parameters(capsys):
     assert main(["info"]) == 0
     output = capsys.readouterr().out
     assert "bspline_adaptive" in output
-    assert "kalman.process_noise" in output
+    assert "realtime.window_s" in output
 
 
-@pytest.mark.parametrize("command", ["evaluate", "realtime"])
-def test_unfinished_commands_fail_clearly(command, caplog):
-    assert main([command]) == 2
+def test_realtime_is_not_available_yet(caplog):
+    assert main(["realtime"]) == 2
     assert "Not implemented yet" in caplog.text
 
 

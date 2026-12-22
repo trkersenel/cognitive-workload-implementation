@@ -17,3 +17,6 @@ __pycache__/
 !/data/raw/.gitkeep
 !/data/processed/.gitkeep
 !/results/.gitkeep
+
+# Local tool state
+.gstack/

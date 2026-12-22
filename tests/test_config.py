@@ -43,8 +43,17 @@ def test_protocols_are_known(config):
 
 
 def test_null_parameter_cannot_be_read(config):
-    with pytest.raises(UnresolvedParameterError, match="kalman.process_noise"):
-        config.get("kalman.process_noise")
+    with pytest.raises(UnresolvedParameterError, match="realtime.window_s"):
+        config.get("realtime.window_s")
+
+
+def test_changing_a_value_returns_a_copy_with_its_own_hash(config):
+    changed = config.with_value("kosch.svm_c", 7)
+    assert changed.get("kosch.svm_c") == 7
+    assert config.get("kosch.svm_c") != 7
+    assert changed.sha256() != config.sha256() == load_config().sha256()
+    with pytest.raises(ConfigError, match="Unknown"):
+        config.with_value("kosch.typo", 1)
 
 
 @pytest.mark.parametrize("key", ["kalman.typo", "typo", "random_seed.typo"])

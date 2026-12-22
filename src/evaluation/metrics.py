@@ -3,32 +3,90 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
+
+import numpy as np
+from sklearn.metrics import confusion_matrix
 
 from src.contracts import WorkloadLevel
 
 
 @dataclass(frozen=True)
 class Metrics:
-    """Scores of one model. HIGH is the positive class."""
+    """Scores of one model. HIGH is the positive class.
+
+    A ratio whose denominator is zero is reported as 0, as scikit-learn does. For MCC this means
+    that a model that always gives the same answer scores 0.
+    """
 
     accuracy: float
     precision: float
     recall: float
     f1: float
     mcc: float
+    balanced_accuracy: float
 
 
-def compute_metrics(
-    y_true: Sequence[WorkloadLevel], y_pred: Sequence[WorkloadLevel]
-) -> Metrics:
+@dataclass(frozen=True)
+class Confusion:
+    """Counts with HIGH as the positive class."""
+
+    tn: int
+    fp: int
+    fn: int
+    tp: int
+
+
+def count_confusion(y_true: Sequence[int], y_pred: Sequence[int]) -> Confusion:
+    """Count correct and wrong decisions."""
+    if len(y_true) != len(y_pred):
+        raise ValueError(f"{len(y_true)} labels but {len(y_pred)} predictions")
+    if len(y_true) == 0:
+        raise ValueError("Cannot score an empty set of predictions")
+    labels = [int(WorkloadLevel.LOW), int(WorkloadLevel.HIGH)]
+    tn, fp, fn, tp = confusion_matrix(y_true, y_pred, labels=labels).ravel()
+    return Confusion(int(tn), int(fp), int(fn), int(tp))
+
+
+def metrics_from_confusion(c: Confusion) -> Metrics:
+    """Compute all scores from the four counts."""
+
+    def ratio(numerator: float, denominator: float) -> float:
+        return numerator / denominator if denominator else 0.0
+
+    recall = ratio(c.tp, c.tp + c.fn)
+    specificity = ratio(c.tn, c.tn + c.fp)
+    denominator = float(c.tp + c.fp) * (c.tp + c.fn) * (c.tn + c.fp) * (c.tn + c.fn)
+    present = [r for r, n in ((recall, c.tp + c.fn), (specificity, c.tn + c.fp)) if n]
+    return Metrics(
+        accuracy=(c.tp + c.tn) / (c.tp + c.tn + c.fp + c.fn),
+        precision=ratio(c.tp, c.tp + c.fp),
+        recall=recall,
+        f1=ratio(2 * c.tp, 2 * c.tp + c.fp + c.fn),
+        mcc=ratio(c.tp * c.tn - c.fp * c.fn, denominator**0.5),
+        balanced_accuracy=sum(present) / len(present),
+    )
+
+
+def compute_metrics(y_true: Sequence[int], y_pred: Sequence[int]) -> Metrics:
     """Compare predictions with labels."""
-    raise NotImplementedError("Phase 2, M2")
+    return metrics_from_confusion(count_confusion(y_true, y_pred))
 
 
-def majority_baseline(y_true: Sequence[WorkloadLevel]) -> Metrics:
+def majority_baseline(y_true: Sequence[int]) -> Metrics:
     """Score a classifier that always answers with the most frequent class.
 
     Every experiment reports it, since a model below it has learned nothing useful.
     """
-    raise NotImplementedError("Phase 2, M2")
+    n_high = int(np.sum(np.asarray(y_true) == WorkloadLevel.HIGH))
+    answer = WorkloadLevel.HIGH if 2 * n_high >= len(y_true) else WorkloadLevel.LOW
+    return compute_metrics(y_true, [answer] * len(y_true))
+
+
+def average(metrics: Sequence[Metrics]) -> Metrics:
+    """Average each score, for example over cross-validation folds."""
+    if not metrics:
+        raise ValueError("Cannot average zero results")
+    return Metrics(
+        **{f.name: float(np.mean([getattr(m, f.name) for m in metrics])) for f in fields(Metrics)}
+    )

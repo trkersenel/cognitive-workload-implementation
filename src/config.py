@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import copy
+import hashlib
+import json
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -15,6 +18,7 @@ SECTIONS = (
     "paths",
     "dataset",
     "preprocessing",
+    "variants",
     "kosch",
     "kalman",
     "bspline",
@@ -43,16 +47,36 @@ class Config:
 
     def get(self, key: str) -> Any:
         """Return the value at ``key``, or raise if it is absent or still null."""
-        value: Any = self._values
-        for part in key.split("."):
-            if not isinstance(value, dict) or part not in value:
-                raise ConfigError(f"Unknown configuration key: {key}")
-            value = value[part]
+        value = self._lookup(key)
         if value is None:
             raise UnresolvedParameterError(
                 f"'{key}' is not resolved yet. See section 6 of docs/paper_analysis.md."
             )
         return value
+
+    def _lookup(self, key: str) -> Any:
+        value: Any = self._values
+        for part in key.split("."):
+            if not isinstance(value, dict) or part not in value:
+                raise ConfigError(f"Unknown configuration key: {key}")
+            value = value[part]
+        return value
+
+    def with_value(self, key: str, value: Any) -> Config:
+        """Return a copy with one existing key changed, for sensitivity checks."""
+        self._lookup(key)
+        values = copy.deepcopy(self._values)
+        *parents, last = key.split(".")
+        section = values
+        for part in parents:
+            section = section[part]
+        section[last] = value
+        return Config(values)
+
+    def sha256(self) -> str:
+        """Return a hash of all values, stored with results to make them traceable."""
+        content = json.dumps(self._values, sort_keys=True)
+        return hashlib.sha256(content.encode()).hexdigest()
 
     def unresolved(self) -> list[str]:
         """Return the dotted keys of all null parameters."""

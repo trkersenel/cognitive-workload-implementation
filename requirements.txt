@@ -1,10 +1,12 @@
 # Research and test dependencies. All have Apple Silicon wheels and need no GPU.
 numpy>=2.0,<3          # arrays
 scipy>=1.14,<2         # cubic B-splines, Pearson correlation, statistical tests
+pandas>=2.2,<4         # reading the raw files, result tables
 scikit-learn>=1.5,<2   # linear SVM, group cross-validation, metrics
 imbalanced-learn>=0.14,<1  # SMOTE, used by the Kalman model
 matplotlib>=3.9,<4     # result figures
 PyYAML>=6.0,<7         # configuration file
+certifi                # root certificates for the dataset download
 pytest>=8,<10          # tests
 
 # The webcam packages are left out on purpose: gazetimation and current MediaPipe

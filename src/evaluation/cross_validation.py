@@ -19,4 +19,12 @@ class Fold:
 
 def leave_one_participant_out(trials: Sequence[Trial]) -> Iterator[Fold]:
     """Yield one fold per participant (the paper's leave-one-group-out scheme)."""
-    raise NotImplementedError("Phase 2, M2")
+    participants = sorted({trial.participant_id for trial in trials})
+    if len(participants) < 2:
+        raise ValueError("Leave-one-participant-out needs at least two participants")
+    for participant in participants:
+        yield Fold(
+            held_out_participant=participant,
+            train=[trial for trial in trials if trial.participant_id != participant],
+            test=[trial for trial in trials if trial.participant_id == participant],
+        )

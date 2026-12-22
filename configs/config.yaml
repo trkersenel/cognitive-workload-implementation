@@ -9,7 +9,8 @@
 # When you fill one in, add its source or mark it "ASSUMPTION".
 
 paths:
-  raw_data: data/raw
+  raw_data: data/raw/your-eyes-tell   # filled by: python3.13 -m src.main download
+  manifest: data/manifest.csv
   processed_data: data/processed
   results: results
 
@@ -23,17 +24,28 @@ dataset:
   samples_per_trial: 6000             # [P]
 
 preprocessing:
-  discard_onset_s: 2.0                # [K][D] 26 s trials minus 2 s = 6000 samples
-  missing_samples: null               # blinks and tracking loss: drop, interpolate, keep
-  length_alignment: null              # how trials reach samples_per_trial
-  moving_average_window_s: 1.0        # [P] 250 samples at 250 Hz
+  discard_onset_s: 2.0                # [K][D] all files have 6500 rows; 6500 - 500 = 6000
+  moving_average_window_s: 1.0        # [P] 250 samples at 250 Hz. ASSUMPTION: the first second
+                                      # averages the samples so far, which keeps 6000 values
   moving_average_stride: 1            # [P] in samples
+
+# Two ways of preparing the same recordings. The paper does not mention lost samples, skipped rows
+# or signal loss at the end of trials. See docs/results.md for what they do to the scores.
+variants:
+  as_published:                       # literal reading of the paper
+    clock: rows                       # ASSUMPTION: sample i belongs to target row i
+    missing_samples: zero             # ASSUMPTION: tracker zeros stay in the signal
+    discard_ending_s: 0.0
+  controlled:                         # [X] removes recording artifacts that reveal the label
+    clock: timestamps
+    missing_samples: interpolate
+    discard_ending_s: 2.0
 
 kosch:
   normalization: minmax_from_target   # [P] fitted on the target, applied to both
   svm_kernel: linear                  # [P]
-  svm_c: null
-  standardize: null
+  svm_c: 1.0                          # ASSUMPTION: scikit-learn default
+  standardize: false                  # ASSUMPTION: neither paper mentions feature scaling
 
 kalman:
   normalization: null                 # the target's range is unknown here

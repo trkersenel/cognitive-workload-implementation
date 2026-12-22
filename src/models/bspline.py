@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from src.contracts import FloatArray, GazeSegment, Trial, WorkloadEstimate
+from src.contracts import FloatArray, GazeSegment, WorkloadEstimate, WorkloadLevel
 from src.models.classifier import WorkloadEstimator
 
 
@@ -26,10 +26,17 @@ class BSplineEstimator(WorkloadEstimator):
     name = "bspline"
     requires_target = False
 
-    def fit(self, trials: Sequence[Trial]) -> None:
+    def extract_features(
+        self, gaze: GazeSegment, target_xy: FloatArray | None = None
+    ) -> FloatArray:
         raise NotImplementedError("Phase 2, M4")
 
-    def predict(self, gaze: GazeSegment, target_xy: FloatArray | None = None) -> WorkloadEstimate:
+    def fit_features(
+        self, features: Sequence[FloatArray], labels: Sequence[WorkloadLevel]
+    ) -> None:
+        raise NotImplementedError("Phase 2, M4")
+
+    def predict_features(self, features: FloatArray) -> WorkloadEstimate:
         raise NotImplementedError("Phase 2, M4")
 
 
@@ -37,6 +44,3 @@ class AdaptiveBSplineEstimator(BSplineEstimator):
     """Spline deviation compared with a threshold chosen from the axis correlation."""
 
     name = "bspline_adaptive"
-
-    def predict(self, gaze: GazeSegment, target_xy: FloatArray | None = None) -> WorkloadEstimate:
-        raise NotImplementedError("Phase 2, M4")

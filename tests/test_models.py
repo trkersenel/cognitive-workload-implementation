@@ -17,16 +17,6 @@ def test_unknown_model_is_rejected(config):
         create_estimator("lstm", config)
 
 
-@pytest.mark.parametrize("name", ESTIMATORS)
-def test_models_do_not_return_results_before_phase_2(name, config, circle_gaze):
-    """Replace with behavioural tests as each model is implemented."""
-    estimator = create_estimator(name, config)
-    with pytest.raises(NotImplementedError):
-        estimator.fit([])
-    with pytest.raises(NotImplementedError):
-        estimator.predict(circle_gaze, circle_gaze.xy)
-
-
 def test_monitor_rejects_a_model_that_needs_the_target(config):
     with pytest.raises(ValueError, match="target position"):
         WorkloadMonitor(create_estimator("kosch", config), config)
