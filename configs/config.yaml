@@ -25,6 +25,7 @@ dataset:
 
 preprocessing:
   discard_onset_s: null               # Kosch et al. drop 2.0 s; not confirmed for this paper
+  missing_samples: null               # blinks and tracking loss: drop, interpolate, keep
   normalization: null
   length_alignment: null              # how trials reach samples_per_trial
   moving_average_window_s: 1.0        # [E] 250 samples at 250 Hz

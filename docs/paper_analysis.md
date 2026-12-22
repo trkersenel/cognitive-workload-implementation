@@ -67,6 +67,7 @@ names, units and licence are therefore all **[?]**.
 |---|---|---|---|
 | Exclude participants | 20 participants | 17 participants, 357 trials | [E] |
 | Discard trial onset | Raw trial | Trial without its first 2 s | [K]; whether the reference paper repeats it is [?] |
+| Treat blinks and lost samples | Trial with gaps | Trial without gaps | [?] |
 | Normalize coordinates | Gaze and target in px | Normalized gaze and target | [K][E]; formula [?] |
 
 ### 3.2 Kosch model (needs the target trajectory)
@@ -183,3 +184,4 @@ Each item is a `null` in [`configs/config.yaml`](../configs/config.yaml), and th
 | 15 | Metric averaging (pooled or mean of folds) and statistical test | `evaluation.metric_aggregation`, `evaluation.significance_test` |
 | 16 | Model, window, step, smoothing and vote length of the application | `realtime.*` |
 | 17 | Whether and how the application calibrates gaze to the screen | `webcam.calibration` |
+| 18 | Treatment of blinks and lost samples | `preprocessing.missing_samples` |
