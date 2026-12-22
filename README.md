@@ -1,21 +1,46 @@
 # Real-Time Cognitive Workload Estimation from Eye Movements
 
-A Python implementation of the methods in
+A Python reproduction of the methods in
 [*Your Eyes Under Pressure: Real-Time Estimation of Cognitive Load with Smooth Pursuit Tracking*](https://doi.org/10.3390/bdcc9110288)
 (Dell'Acqua et al., 2025). When people follow a moving target with their eyes, mental effort makes the
 movement less smooth. The paper classifies workload as low or high from that deviation.
 
-> **Status: Phase 1, project skeleton.** Interfaces, configuration, documentation and tests exist. The
-> algorithms are not implemented and there are no results yet.
+> **Status: Phase 2A, offline reproduction, is complete.** The webcam application is not implemented.
+
+## Results
+
+One model for all 357 trials of the public dataset, each participant held out once:
+
+| Model | MCC, paper | MCC, here | Accuracy, paper | Accuracy, here |
+|---|---|---|---|---|
+| Kosch | 0.26 | 0.28 | 0.82 | 0.83 |
+| Kalman | 0.30 | 0.29 | 0.68 | 0.62 |
+| B-spline | 0.29 | 0.27 | 0.68 | 0.42 |
+| B-spline adaptive | 0.36 | 0.24 | 0.75 | 0.40 |
+| Always "high" | | 0.00 | | 0.86 |
+
+- The Kosch model is reproduced, also for each trajectory and speed. The Kalman model comes close. The
+  B-spline models do not reach the published accuracy, because the paper leaves out the segment length and
+  the rule that turns segments into a trial decision.
+- **Read the scores with care.** Two properties of the dataset reveal the label without measuring workload:
+  the tracker often loses the eyes at the end of high workload trials, and all fast trials are high workload
+  trials. A rule that never looks at a gaze position reaches MCC 0.31.
+
+[Full results and explanations](docs/results.md)
+
+![MCC of every model, compared with the paper](docs/results/model_comparison.png)
 
 ## Models
 
 | Name | Method | Needs the target position |
 |---|---|---|
-| `kosch` | Distance to the target, linear SVM (baseline from Kosch et al., 2018) | Yes |
-| `kalman` | Distance to a Kalman filter prediction, linear SVM | No |
-| `bspline` | Distance to a fitted B-spline, fixed threshold | No |
-| `bspline_adaptive` | Same, with a threshold chosen from the movement's shape | No |
+| `kosch` | Distance to the target, 1 s moving average, linear SVM (Kosch et al., 2018) | Yes |
+| `kalman` | Distance to a Kalman filter prediction, mean, std and IQR, SMOTE, linear SVM | No |
+| `bspline` | Mean distance to a cubic B-spline fitted to each second of gaze, fixed threshold | No |
+| `bspline_adaptive` | Same, with a threshold chosen from the correlation of x and y | No |
+
+In these experiments the last three still use the range of the target to scale the coordinates, as the
+paper's preprocessing does. `normalization: screen` in the configuration removes that dependency.
 
 ## Setup
 
@@ -30,27 +55,57 @@ python3.13 -m pip install -r requirements.txt
 No virtual environment is needed with Python from python.org. Homebrew's Python blocks global installs, so
 use the python.org version or create an environment there.
 
-## Usage
+## Reproduce the results
 
 Run everything from the project folder:
 
 ```bash
-python3.13 -m pytest            # tests
-python3.13 -m src.main info     # models and parameters that still need a value
+python3.13 -m src.main download    # dataset, about 850 MB, verified file by file
+python3.13 -m src.main validate    # quality report of all recordings
+python3.13 -m src.main evaluate    # all models, both dataset variants, about 30 s
+python3.13 -m src.main diagnose    # control experiments, about 90 s
+python3.13 -m src.main report      # tables and figures in docs/results
 ```
 
-`python3.13 -m src.main evaluate` and `realtime` exist but stop with "Not implemented yet" until Phase 2.
-Start the program with `-m src.main`; running `src/main.py` directly does not work.
+`evaluate --models kosch kalman` runs a selection, but `report` needs all models. All settings are in
+[`configs/config.yaml`](configs/config.yaml), with the source of each value. `python3.13 -m src.main info`
+lists the ones that are still open. Start the program with `-m src.main`; running `src/main.py` directly does
+not work.
+
+```bash
+python3.13 -m pytest               # unit tests, and integration tests if the dataset is present
+```
+
+## Method
+
+**Preprocessing.** The first 2 s of each trial are dropped, which leaves 6000 samples. Target and gaze are
+scaled with the target's minimum and maximum. 0-back trials are low workload, all others high. Participants
+9, 11 and 17 are excluded, as in the paper.
+
+**Two dataset variants.** `as_published` keeps lost samples as zeros and matches gaze and target by row, the
+literal reading of the paper. `controlled` interpolates lost samples, matches by timestamps and drops the
+last 2 s, where signal loss reveals the label.
+
+**Evaluation.** Leave one participant out, with one model per trajectory and speed (Table 1 of the paper) and
+one model for all trials (Table 2). Scaling, SMOTE and fitted thresholds only ever see the training folds.
+
+**From the paper or assumed?** The paper leaves out many settings. Each assumption was fixed before any score
+was computed. The [paper analysis](docs/paper_analysis.md#6-paper-or-assumption) lists what comes from the
+paper and what is assumed.
 
 ## Documentation
 
-- [Paper analysis](docs/paper_analysis.md): methods, inputs and outputs, open questions, threats to validity
+- [Results](docs/results.md): comparison with the paper, control experiments, unresolved questions
+- [Paper analysis](docs/paper_analysis.md): methods, assumptions, threats to validity
 - [Architecture](docs/architecture.md): data flow, modules, dependencies, structural changes
-- [Roadmap](docs/roadmap.md): Phase 2 milestones and blockers
-- [Data](data/README.md): where the dataset belongs
+- [Data](data/README.md): download, file format, data quality
+- [Roadmap](docs/roadmap.md): what is done and what comes next
 
 ## Limits
 
+- 17 participants and 51 low workload trials are few. Differences of a few hundredths in MCC mean nothing.
+- The speed cue cannot be removed from the fast conditions, because the dataset has no fast trials without a
+  secondary task.
 - The dataset comes from a 250 Hz infrared eye tracker. Webcam gaze is slower and much less precise, so
   results on the dataset do not carry over to the webcam.
 - This is a research project, not a medical or safety device.
@@ -60,4 +115,4 @@ Start the program with `-m src.main`; running `src/main.py` directly does not wo
 - P. Dell'Acqua, M. Garofalo, F. La Rosa, M. Villari. Your Eyes Under Pressure. *Big Data and Cognitive
   Computing* 9(11), 288, 2025. [doi:10.3390/bdcc9110288](https://doi.org/10.3390/bdcc9110288)
 - T. Kosch, M. Hassib, P. Woźniak, D. Buschek, F. Alt. Your Eyes Tell. *CHI 2018*.
-  [doi:10.1145/3173574.3174010](https://doi.org/10.1145/3173574.3174010)
+  [doi:10.1145/3173574.3174010](https://doi.org/10.1145/3173574.3174010). Dataset under the MIT licence.

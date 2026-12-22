@@ -1,59 +1,25 @@
 # Phase 2 roadmap
 
-Each milestone ends with passing tests and a commit. Do them in order, with one exception: M5 does not need
-the dataset, so it can start while the blocker below is being solved.
+## Phase 2A: offline reproduction (done)
 
-## Blocker
+| Milestone | Result |
+|---|---|
+| M0. Assumptions | Listed in the [paper analysis](paper_analysis.md#6-paper-or-assumption) |
+| M1. Data | 357 trials from 17 participants, recovered from Software Heritage and verified |
+| M2. Kosch model | Reproduced: MCC 0.28, paper 0.26 |
+| M3. Kalman model | Approximately reproduced: MCC 0.29, paper 0.30 |
+| M4. B-spline models | Partly reproduced: MCC 0.27 and 0.24, paper 0.29 and 0.36 |
 
-**The dataset is gone from its published address** (`github.com/tkosch/your-eyes-tell`), so nothing can be
-reproduced yet. Ask Thomas Kosch, or the authors of the reference paper, who downloaded it in September
-2025. Without it only M0 and M5 can be done; synthetic signals can test code but never replace results.
+[Results](results.md) explains the differences and the cues in the dataset that inflate the scores.
 
-## M0. Agree on assumptions
+## Before Phase 2B
 
-The paper leaves 26 parameters open ([list](paper_analysis.md#6-open-questions)).
+- Ask the authors about segment length, trial decision and the origin of the thresholds
+  ([list](results.md#still-unresolved)).
+- The adaptive B-spline model is the paper's choice for real time. Here the Kalman model did better in the
+  slow conditions, which are free of the known cues. Decide which one the application uses.
 
-- Choose a value or a search range for each and mark it `ASSUMPTION` in `configs/config.yaml`.
-- Choose searched values inside the training folds only.
-
-**Done when** no `null` is left, or each remaining one belongs to a later milestone.
-
-## M1. Data
-
-- Implement `loader.py` for the real file format, then `preprocessing.py`.
-- Look at the raw signals in a notebook before modelling.
-
-**Done when** loading yields 357 trials from 17 participants with 6000 usable samples each, or every
-deviation is explained.
-
-## M2. Evaluation and Kosch model
-
-- Implement `metrics.py`, `cross_validation.py`, `experiments.py`, then `kosch_baseline.py`.
-- Test that no participant appears in both training and test data.
-- Run both protocols: one model per trajectory and speed, and one model for all trials.
-- Report the majority baseline next to every result.
-
-**Done when** the results can be compared with Table 1 and with the Kosch row of Table 2 (accuracy 0.82,
-MCC 0.26), and any gap is explained.
-
-## M3. Kalman filter model
-
-- Test the filter on synthetic paths with known noise first, then implement the model.
-- Test that SMOTE never sees a held-out participant.
-
-**Done when** the result can be compared with the paper's (accuracy 0.68, MCC 0.30).
-
-## M4. B-spline models
-
-- Implement the spline fit, the fixed threshold, then the adaptive threshold.
-- Report the paper's thresholds and thresholds chosen inside each training fold separately.
-- Test the speed confound: train the same features to predict target speed instead of workload. If that
-  works well, the scores on fast trajectories need a warning.
-- Compare r with |r| for choosing the threshold.
-- Run the ANOVA and Tukey HSD across all four models.
-- Measure the time per segment on the M1 (the paper reports about 2 ms).
-
-**Done when** the results can be compared with the paper's (MCC 0.29 fixed, 0.36 adaptive).
+Phase 2B consists of M5 and M6 and has not started.
 
 ## M5. Webcam gaze
 
