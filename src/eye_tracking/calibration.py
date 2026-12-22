@@ -1,21 +1,219 @@
-"""Mapping from camera coordinates to normalized screen coordinates.
+"""Mapping from camera coordinates to screen coordinates.
 
-``gazetimation`` returns points in the camera image, while the dataset uses screen positions.
-The paper does not describe a calibration, so this stage is a requirement of this project.
+Three coordinate systems are involved (``CoordinateSpace``):
+
+* ``CAMERA_PX``: the gaze arrow in the camera image, in camera pixels. x grows to the right of the
+  image, which is the left side of the person, so the screen's x axis appears mirrored.
+* ``NORMALIZED``: fractions of the screen, (0, 0) top left, (1, 1) bottom right.
+* ``SCREEN_PX``: the pixels of the dataset's screen, obtained by multiplying with its size.
+
+Neither gazetimation nor the paper offers a calibration. This one shows points at known positions and
+fits a polynomial from ``CAMERA_PX`` to ``NORMALIZED``. Its quality is measured on other points, which
+the fit never sees.
 """
 
 from __future__ import annotations
 
-from src.contracts import FloatArray, GazeSample
+import json
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass, replace
+from pathlib import Path
+
+import numpy as np
+
+from src.contracts import CoordinateSpace, FloatArray, GazeSample
+
+DEGREES = (1, 2)  # affine (3 coefficients per axis) and quadratic (6)
+
+
+class CalibrationError(ValueError):
+    """The recorded samples do not allow a usable calibration."""
+
+
+@dataclass(frozen=True, eq=False)
+class CalibrationPoint:
+    """Gaze recorded while the person looked at one known position.
+
+    Attributes:
+        screen_xy: The position as screen fractions.
+        camera_xy: Valid gaze samples in camera pixels, shape (n, 2).
+    """
+
+    screen_xy: tuple[float, float]
+    camera_xy: FloatArray
+
+
+@dataclass(frozen=True)
+class CalibrationQuality:
+    """Errors on the validation points, as fractions of the screen width.
+
+    Attributes:
+        accuracy: Mean distance between the shown point and the average gaze at it.
+        precision: Spread of the gaze around its own average, standard deviation per axis.
+        sample_noise: The part of the spread that changes from frame to frame, standard deviation per
+            axis. It is smaller than ``precision`` when the gaze drifts slowly.
+        accuracy_mm: ``accuracy`` on the screen in millimetres.
+        accuracy_deg: ``accuracy`` as visual angle at the assumed viewing distance.
+        n_points: Number of validation points.
+    """
+
+    accuracy: float
+    precision: float
+    sample_noise: float
+    accuracy_mm: float
+    accuracy_deg: float
+    n_points: int
+
+
+def _terms(scaled_xy: FloatArray, degree: int) -> FloatArray:
+    x, y = scaled_xy[:, 0], scaled_xy[:, 1]
+    columns = [np.ones_like(x), x, y]
+    if degree == 2:
+        columns += [x * y, x**2, y**2]
+    return np.column_stack(columns)
 
 
 class ScreenCalibration:
-    """Learns the mapping while the user looks at known screen points."""
+    """Polynomial mapping from gaze in camera pixels to screen fractions."""
+
+    def __init__(self) -> None:
+        self.degree: int | None = None
+        self._center = np.zeros(2)
+        self._scale = np.ones(2)
+        self._coefficients = np.zeros((0, 2))
 
     def fit(self, camera_xy: FloatArray, screen_xy: FloatArray) -> None:
-        """Learn from matching points, both of shape (n, 2)."""
-        raise NotImplementedError("Phase 2, M5")
+        """Learn from matching points, both of shape (n, 2).
+
+        An affine and a quadratic mapping are compared by leaving out one point at a time, and the
+        better one is fitted to all points.
+        """
+        if camera_xy.shape != screen_xy.shape or camera_xy.ndim != 2 or camera_xy.shape[1] != 2:
+            raise ValueError(f"Expected two (n, 2) arrays, got {camera_xy.shape}, {screen_xy.shape}")
+        if len(camera_xy) < 5:
+            raise CalibrationError(f"{len(camera_xy)} points are too few for a calibration")
+        self._center = camera_xy.mean(axis=0)
+        self._scale = camera_xy.std(axis=0)
+        if np.any(self._scale < 1e-6):
+            raise CalibrationError("The gaze did not move while the points were shown")
+        scaled = (camera_xy - self._center) / self._scale
+        candidates = [d for d in DEGREES if len(camera_xy) >= _terms(scaled[:1], d).shape[1] + 2]
+        self.degree = min(candidates, key=lambda d: self._left_out_error(scaled, screen_xy, d))
+        self._coefficients = np.linalg.lstsq(_terms(scaled, self.degree), screen_xy, rcond=None)[0]
+
+    @staticmethod
+    def _left_out_error(scaled: FloatArray, screen_xy: FloatArray, degree: int) -> float:
+        terms = _terms(scaled, degree)
+        errors = []
+        for left_out in range(len(terms)):
+            kept = np.arange(len(terms)) != left_out
+            coefficients = np.linalg.lstsq(terms[kept], screen_xy[kept], rcond=None)[0]
+            errors.append(np.linalg.norm(terms[left_out] @ coefficients - screen_xy[left_out]))
+        return float(np.mean(errors))
+
+    def to_screen(self, camera_xy: FloatArray) -> FloatArray:
+        """Convert points of shape (n, 2). Results outside [0, 1] lie outside the screen."""
+        if self.degree is None:
+            raise RuntimeError("Calibrate before converting gaze")
+        scaled = (np.atleast_2d(camera_xy) - self._center) / self._scale
+        return _terms(scaled, self.degree) @ self._coefficients
 
     def transform(self, sample: GazeSample) -> GazeSample:
-        """Convert a sample from camera pixels to normalized screen coordinates."""
-        raise NotImplementedError("Phase 2, M5")
+        """Convert a sample from camera pixels to screen fractions. Lost samples stay lost."""
+        if sample.space is not CoordinateSpace.CAMERA_PX:
+            raise ValueError(f"Expected gaze in camera pixels, got {sample.space.value}")
+        if not sample.valid:
+            return replace(sample, space=CoordinateSpace.NORMALIZED)
+        x, y = self.to_screen(np.array([[sample.x, sample.y]]))[0]
+        return replace(sample, x=float(x), y=float(y), space=CoordinateSpace.NORMALIZED)
+
+    def to_dict(self) -> dict[str, object]:
+        """Return the parameters for saving."""
+        return {
+            "degree": self.degree,
+            "center": self._center.tolist(),
+            "scale": self._scale.tolist(),
+            "coefficients": self._coefficients.tolist(),
+        }
+
+    @classmethod
+    def from_dict(cls, values: dict) -> ScreenCalibration:
+        """Restore saved parameters."""
+        calibration = cls()
+        calibration.degree = int(values["degree"])
+        calibration._center = np.array(values["center"])
+        calibration._scale = np.array(values["scale"])
+        calibration._coefficients = np.array(values["coefficients"])
+        return calibration
+
+
+def fit_calibration(points: Sequence[CalibrationPoint], min_samples: int) -> ScreenCalibration:
+    """Fit a calibration to the median gaze at each point, ignoring points with too few samples."""
+    usable = [point for point in points if len(point.camera_xy) >= min_samples]
+    calibration = ScreenCalibration()
+    calibration.fit(
+        np.array([np.median(point.camera_xy, axis=0) for point in usable]).reshape(-1, 2),
+        np.array([point.screen_xy for point in usable], dtype=np.float64).reshape(-1, 2),
+    )
+    return calibration
+
+
+def measure_quality(
+    calibration: ScreenCalibration,
+    points: Sequence[CalibrationPoint],
+    min_samples: int,
+    screen_mm: tuple[float, float],
+    viewing_distance_mm: float,
+) -> CalibrationQuality:
+    """Measure errors on points that were not used for the fit."""
+    usable = [point for point in points if len(point.camera_xy) >= min_samples]
+    if not usable:
+        raise CalibrationError("No validation point has enough valid gaze samples")
+    # In units of the screen width on both axes, so that distances mean the same in all directions.
+    aspect = np.array([1.0, screen_mm[1] / screen_mm[0]])
+    distances, variances, step_variances = [], [], []
+    for point in usable:
+        gaze = calibration.to_screen(point.camera_xy) * aspect
+        distances.append(np.linalg.norm(np.median(gaze, axis=0) - np.array(point.screen_xy) * aspect))
+        variances.append(gaze.var(axis=0, ddof=1).mean())
+        # The difference of two independent samples has twice the variance of one.
+        step_variances.append(np.diff(gaze, axis=0).var(axis=0, ddof=1).mean() / 2)
+    accuracy = float(np.mean(distances))
+    accuracy_mm = accuracy * screen_mm[0]
+    return CalibrationQuality(
+        accuracy=accuracy,
+        precision=float(np.sqrt(np.mean(variances))),
+        sample_noise=float(np.sqrt(np.mean(step_variances))),
+        accuracy_mm=accuracy_mm,
+        accuracy_deg=float(np.degrees(np.arctan2(accuracy_mm, viewing_distance_mm))),
+        n_points=len(usable),
+    )
+
+
+def save_calibration(
+    path: Path,
+    calibration: ScreenCalibration,
+    quality: CalibrationQuality,
+    context: dict[str, object],
+) -> None:
+    """Store a calibration. ``context`` describes the setup it belongs to (camera, screen, source)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    content = {"mapping": calibration.to_dict(), "quality": asdict(quality), "context": context}
+    path.write_text(json.dumps(content, indent=2), encoding="utf-8")
+
+
+def load_calibration(
+    path: Path, context: dict[str, object]
+) -> tuple[ScreenCalibration, CalibrationQuality]:
+    """Read a stored calibration, and refuse one that belongs to another setup."""
+    try:
+        content = json.loads(path.read_text(encoding="utf-8"))
+        calibration = ScreenCalibration.from_dict(content["mapping"])
+        quality = CalibrationQuality(**content["quality"])
+    except FileNotFoundError as error:
+        raise CalibrationError(f"No saved calibration in {path}") from error
+    except (KeyError, TypeError, ValueError) as error:
+        raise CalibrationError(f"{path} is not a valid calibration file") from error
+    if content.get("context") != context:
+        raise CalibrationError("The saved calibration belongs to another camera, screen or source")
+    return calibration, quality

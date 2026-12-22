@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from enum import Enum, IntEnum
 
@@ -34,7 +35,14 @@ class WorkloadLevel(IntEnum):
 
 
 class CoordinateSpace(str, Enum):
-    """Where gaze coordinates live. Keeps camera pixels from being used as screen positions."""
+    """Where gaze coordinates live. Keeps camera pixels from being used as screen positions.
+
+    * ``CAMERA_PX``: pixels of the camera image. Live gaze starts here, as the arrow from the pupil
+      to the projected gaze point. It is a direction, not a position on the screen.
+    * ``NORMALIZED``: fractions of the screen. (0, 0) is the top left and (1, 1) the bottom right.
+      Calibration converts live gaze to this space.
+    * ``SCREEN_PX``: pixels of the dataset's screen (1680 x 1050), the space the models expect.
+    """
 
     SCREEN_PX = "screen_px"
     NORMALIZED = "normalized"
@@ -106,12 +114,42 @@ class Trial:
 
 @dataclass(frozen=True)
 class GazeSample:
-    """One gaze point from a live source."""
+    """One gaze estimate from a live source.
 
+    Attributes:
+        frame_id: Number of the camera frame, counted from 0.
+        timestamp_s: When the frame reached the program, on a monotonic clock.
+        x, y: Gaze position in ``space``. NaN when ``valid`` is False.
+        space: Coordinate space of ``x`` and ``y``.
+        confidence: Tracking quality from 0 to 1. See the gaze estimator for its meaning. It is
+            not a probability.
+        valid: False when no usable gaze was found, for example during a blink.
+    """
+
+    frame_id: int
     timestamp_s: float
     x: float
     y: float
     space: CoordinateSpace
+    confidence: float
+    valid: bool
+
+    @classmethod
+    def lost(
+        cls, frame_id: int, timestamp_s: float, space: CoordinateSpace, confidence: float = 0.0
+    ) -> GazeSample:
+        """Create a sample for a frame without usable gaze."""
+        return cls(frame_id, timestamp_s, math.nan, math.nan, space, confidence, False)
+
+    def to_dict(self) -> dict[str, float | bool]:
+        """Return the sample as a plain dictionary for other programs."""
+        return {
+            "timestamp": self.timestamp_s,
+            "gaze_x": self.x,
+            "gaze_y": self.y,
+            "confidence": self.confidence,
+            "tracking_valid": self.valid,
+        }
 
 
 @dataclass(frozen=True)

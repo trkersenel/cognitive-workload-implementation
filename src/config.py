@@ -23,7 +23,9 @@ SECTIONS = (
     "kalman",
     "bspline",
     "evaluation",
+    "stimulus",
     "webcam",
+    "calibration",
     "realtime",
 )
 
@@ -73,10 +75,18 @@ class Config:
         section[last] = value
         return Config(values)
 
+    def to_dict(self) -> dict[str, Any]:
+        """Return a copy of all values, to be stored with recordings."""
+        return copy.deepcopy(self._values)
+
     def sha256(self) -> str:
         """Return a hash of all values, stored with results to make them traceable."""
-        content = json.dumps(self._values, sort_keys=True)
-        return hashlib.sha256(content.encode()).hexdigest()
+        return self.hash_values(self._values)
+
+    @staticmethod
+    def hash_values(values: dict[str, Any]) -> str:
+        """Return a hash that does not depend on the order of the keys."""
+        return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
 
     def unresolved(self) -> list[str]:
         """Return the dotted keys of all null parameters."""

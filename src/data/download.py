@@ -1,4 +1,4 @@
-"""Downloads the dataset of Kosch et al. (2018) and verifies every file.
+"""Downloads the dataset of Kosch et al. (2018) and the face model, and verifies every file.
 
 The original repository (github.com/TKosch/your-eyes-tell) is offline. Software Heritage archived it
 completely, at the author's last commit, and publishes its archive as open data. Files are addressed
@@ -62,6 +62,22 @@ def _fetch(entry: ManifestEntry, folder: Path, context: ssl.SSLContext) -> None:
     partial = target.with_name(target.name + ".part")
     partial.write_bytes(content)
     partial.replace(target)
+
+
+def download_face_model(url: str, sha256: str, path: Path) -> bool:
+    """Fetch MediaPipe's face model unless an intact copy exists. Returns True if fetched."""
+    if path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == sha256:
+        return False
+    context = ssl.create_default_context(cafile=certifi.where())
+    with urllib.request.urlopen(url, timeout=60, context=context) as response:
+        content = response.read()
+    if hashlib.sha256(content).hexdigest() != sha256:
+        raise OSError(f"Checksum mismatch for {url}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(path.name + ".part")
+    partial.write_bytes(content)
+    partial.replace(path)
+    return True
 
 
 def download_dataset(manifest_path: Path, folder: Path, workers: int = 4) -> int:

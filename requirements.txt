@@ -10,5 +10,8 @@ PyYAML>=6.0,<7         # configuration file
 certifi                # root certificates for the dataset download
 pytest>=8,<10          # tests
 
-# The webcam packages are left out on purpose: gazetimation and current MediaPipe
-# releases are incompatible as published. See docs/roadmap.md, milestone M5.
+# Webcam application
+opencv-contrib-python>=4.10,<6  # camera and display. MediaPipe needs this variant
+# Face landmarks. Pinned on purpose: 0.10.35 and 1.5.0 send usage statistics to Google and offer no
+# way to switch that off. 0.10.33 contains no such code. Check this again before any update.
+mediapipe==0.10.33

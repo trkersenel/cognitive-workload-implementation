@@ -43,8 +43,10 @@ def test_protocols_are_known(config):
 
 
 def test_null_parameter_cannot_be_read(config):
+    changed = config.with_value("realtime.window_s", None)
+    assert changed.unresolved() == ["realtime.window_s"]
     with pytest.raises(UnresolvedParameterError, match="realtime.window_s"):
-        config.get("realtime.window_s")
+        changed.get("realtime.window_s")
 
 
 def test_changing_a_value_returns_a_copy_with_its_own_hash(config):

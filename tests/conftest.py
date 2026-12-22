@@ -13,6 +13,16 @@ from src.contracts import (
 )
 
 
+@pytest.fixture(autouse=True)
+def no_real_camera(monkeypatch):
+    """No test may ever switch on the camera of the computer it runs on."""
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("A test tried to open a real camera")
+
+    monkeypatch.setattr("cv2.VideoCapture", refuse)
+
+
 @pytest.fixture
 def config() -> Config:
     return load_config()

@@ -1,0 +1,131 @@
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from src.contracts import CoordinateSpace, GazeSample
+from src.eye_tracking.calibration import (
+    CalibrationError,
+    CalibrationPoint,
+    ScreenCalibration,
+    fit_calibration,
+    load_calibration,
+    measure_quality,
+    save_calibration,
+)
+
+GRID = [(x, y) for x in (0.1, 0.5, 0.9) for y in (0.1, 0.5, 0.9)]
+CHECKS = [(0.3, 0.3), (0.7, 0.3), (0.7, 0.7), (0.3, 0.7)]
+SCREEN_MM = (290.0, 180.0)
+
+
+def camera_from_screen(xy, bend=0.0):
+    """An invented eye: mirrored x axis, some rotation and optionally a curved response."""
+    x, y = np.asarray(xy, dtype=float).T - 0.5
+    return np.column_stack([3 - 130 * x + 4 * y + bend * x**2, -20 + 3 * x + 85 * y + bend * x * y])
+
+
+def record(points, noise=0.0, samples=36, bend=0.0, seed=0):
+    rng = np.random.default_rng(seed)
+    return [
+        CalibrationPoint(
+            xy, camera_from_screen([xy], bend) + rng.normal(0, noise, (samples, 2)) * (130, 136)
+        )
+        for xy in points
+    ]
+
+
+def test_straight_response_is_mapped_exactly():
+    calibration = fit_calibration(record(GRID), 15)
+    np.testing.assert_allclose(calibration.to_screen(camera_from_screen(CHECKS)), CHECKS, atol=1e-6)
+
+
+def test_curved_response_needs_the_quadratic_model():
+    """The inverse of the invented curve is not a polynomial, so a small error has to remain."""
+    calibration = fit_calibration(record(GRID, bend=60), 15)
+    assert calibration.degree == 2
+    error = np.abs(calibration.to_screen(camera_from_screen(CHECKS, 60)) - CHECKS).max()
+
+    straight = np.column_stack([np.ones(9), camera_from_screen(GRID, 60)])
+    weights, *_ = np.linalg.lstsq(straight, np.array(GRID), rcond=None)
+    checks = np.column_stack([np.ones(4), camera_from_screen(CHECKS, 60)])
+    affine_error = np.abs(checks @ weights - CHECKS).max()
+    assert error < 0.02 and error < affine_error / 2
+
+
+def test_quality_reports_the_noise_and_a_shift_that_was_put_in():
+    calibration = fit_calibration(record(GRID), 15)
+    checks = record(CHECKS, noise=0.02, samples=2000)
+    quality = measure_quality(calibration, checks, 15, SCREEN_MM, 550)
+    assert quality.sample_noise == pytest.approx(0.02, rel=0.05)
+    assert quality.precision == pytest.approx(0.02, rel=0.05)
+    assert quality.accuracy < 0.003 and quality.n_points == 4
+
+    shifted = [replace(p, screen_xy=(p.screen_xy[0] + 0.1, p.screen_xy[1])) for p in record(CHECKS)]
+    quality = measure_quality(calibration, shifted, 15, SCREEN_MM, 550)
+    assert quality.accuracy_mm == pytest.approx(29, rel=0.01)
+    assert quality.accuracy_deg == pytest.approx(np.degrees(np.arctan(29 / 550)), rel=0.01)
+
+
+def test_slow_drift_counts_as_spread_but_not_as_sample_noise():
+    calibration = fit_calibration(record(GRID), 15)
+    drift = np.linspace(-0.05, 0.05, 36)[:, None] * (1, 0)
+    checks = [CalibrationPoint(xy, camera_from_screen(np.array(xy) + drift)) for xy in CHECKS]
+    quality = measure_quality(calibration, checks, 15, SCREEN_MM, 550)
+    assert quality.precision > 0.015
+    assert quality.sample_noise < 0.001
+
+
+def test_points_with_few_samples_are_ignored_and_too_few_points_are_an_error():
+    points = record(GRID)
+    points[0] = replace(points[0], camera_xy=np.full((3, 2), 999.0))
+    calibration = fit_calibration(points, 15)
+    np.testing.assert_allclose(calibration.to_screen(camera_from_screen(CHECKS)), CHECKS, atol=1e-6)
+    with pytest.raises(CalibrationError, match="too few"):
+        fit_calibration(points[:5], 15)
+    with pytest.raises(CalibrationError, match="No validation point"):
+        measure_quality(calibration, points[:1], 15, SCREEN_MM, 550)
+
+
+def test_gaze_that_never_moves_is_rejected():
+    still = [CalibrationPoint(xy, np.ones((20, 2))) for xy in GRID]
+    with pytest.raises(CalibrationError, match="did not move"):
+        fit_calibration(still, 15)
+
+
+def test_transform_changes_the_space_and_keeps_lost_samples_lost():
+    calibration = fit_calibration(record(GRID), 15)
+    x, y = camera_from_screen([(0.25, 0.75)])[0]
+    sample = GazeSample(3, 1.5, x, y, CoordinateSpace.CAMERA_PX, 0.8, True)
+    result = calibration.transform(sample)
+    assert (result.x, result.y) == (pytest.approx(0.25), pytest.approx(0.75))
+    assert result.space is CoordinateSpace.NORMALIZED
+    assert (result.frame_id, result.timestamp_s, result.confidence) == (3, 1.5, 0.8)
+
+    lost = calibration.transform(GazeSample.lost(4, 2.0, CoordinateSpace.CAMERA_PX))
+    assert not lost.valid and np.isnan(lost.x)
+    with pytest.raises(ValueError, match="camera pixels"):
+        calibration.transform(result)  # already on the screen
+
+
+def test_uncalibrated_mapping_cannot_be_used():
+    with pytest.raises(RuntimeError, match="Calibrate"):
+        ScreenCalibration().to_screen(np.zeros((1, 2)))
+
+
+def test_saved_calibration_is_restored_only_for_the_same_setup(tmp_path):
+    path = tmp_path / "calibration.json"
+    calibration = fit_calibration(record(GRID, noise=0.01, bend=60), 15)
+    quality = measure_quality(calibration, record(CHECKS, noise=0.01), 15, SCREEN_MM, 550)
+    save_calibration(path, calibration, quality, {"source": "webcam"})
+    restored, same_quality = load_calibration(path, {"source": "webcam"})
+    points = camera_from_screen(CHECKS)
+    np.testing.assert_array_equal(restored.to_screen(points), calibration.to_screen(points))
+    assert same_quality == quality
+    with pytest.raises(CalibrationError, match="another camera"):
+        load_calibration(path, {"source": "simulated"})
+    path.write_text("{}")
+    with pytest.raises(CalibrationError, match="not a valid"):
+        load_calibration(path, {"source": "webcam"})
+    with pytest.raises(CalibrationError, match="No saved"):
+        load_calibration(tmp_path / "none.json", {})

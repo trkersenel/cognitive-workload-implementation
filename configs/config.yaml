@@ -85,16 +85,51 @@ evaluation:
   protocols: [per_condition, all_trials]  # [P] Table 1, [D] Table 2
   share_baseline_across_speeds: true  # [D] 0-back exists only at the slow speed
 
+stimulus:                             # measured in the target files of the dataset, in pixels of its screen
+  geometry:
+    circular: {center_x: 815, center_y: 500, radius: 500}                                  # [D]
+    rectangular: {left: 150, right: 1530, top: 100, bottom: 950, vertical_speed: 0.57}     # [D] the
+                                      # target is slower on the vertical sides, by this factor
+    sinusoidal: {left: 0, right: 1682, top: 325, bottom: 725, wavelength: 628.3, start: 154}  # [D]
+  speeds_px_s:                        # the circle does not move at the stated 450 and 650 px/s
+    slow: {circular: 659, rectangular: 450, sinusoidal: 84.4}    # [D] sine: horizontal speed
+    fast: {circular: 946, rectangular: 650, sinusoidal: 337.5}   # [D]
+  duration_s: 26.0                    # [K]
+
 webcam:
   device_index: 0                     # [X]
-  frame_size_px: [640, 480]           # [X]
+  frame_size_px: [1280, 720]          # [X] twice the eye size of 640 x 480 at the same speed
   target_fps: 30                      # [P]
-  calibration: null
+  face_model: models/face_landmarker.task   # filled by: python3.13 -m src.main download-face-model
+  face_model_url: https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
+  face_model_sha256: 64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff
+  pose_fit: least_squares             # [X] or: library, which gives no result for many faces
+  min_eye_openness: 0.5               # ASSUMPTION: below half of a normally open eye it is a blink
+  record_video: false                 # [X] raw video is personal data. Only on explicit request
+
+calibration:                          # [X] the paper describes no calibration
+  points: [[0.5, 0.5], [0.1, 0.1], [0.5, 0.1], [0.9, 0.1], [0.9, 0.5], [0.9, 0.9], [0.5, 0.9], [0.1, 0.9], [0.1, 0.5]]
+  validation_points: [[0.3, 0.3], [0.7, 0.3], [0.7, 0.7], [0.3, 0.7]]
+  settle_s: 0.8                       # time to look at a new point, not recorded
+  collect_s: 1.2
+  min_samples: 15                     # of about 36 per point
+  viewing_distance_mm: 550            # ASSUMPTION: typical for a laptop, only used for degrees
 
 realtime:
-  estimator: bspline_adaptive         # [D] suggested by the text, not stated
-  gaze_smoothing: null
-  window_s: null
-  step_s: null
-  vote_length: null                   # number of decisions in the majority vote
-  uncertain_rule: null                # when the indicator turns gray
+  estimator: kalman                   # [X] chosen after Phase 2A. The paper suggests bspline_adaptive
+  rate_hz: 30                         # [P]
+  smoothing_frames: 8                 # [P] uses temporal smoothing. 8 is the default of gazetimation
+  window_s: 8.0                       # ASSUMPTION: eight B-spline segments
+  step_s: 1.0                         # ASSUMPTION: one decision per second
+  vote_length: 5                      # ASSUMPTION: decisions in the majority vote. A tie is uncertain
+  min_valid_share: 0.8                # ASSUMPTION: gray below this share of valid samples in a window
+  max_gap_s: 0.5                      # ASSUMPTION: gray after a longer loss. A blink takes 0.1 to 0.4 s
+  # [X] Models are trained at each simulated gaze noise, given as a fraction of the screen width.
+  # Calibration picks the closest level. Wide steps are unsafe, see docs/webcam.md.
+  noise_levels: [0.0, 0.01, 0.015, 0.02, 0.025, 0.03, 0.04, 0.05]
+  model_settings:                     # [X] differences from the offline experiments
+    kalman.normalization: screen      # works without any knowledge of the target
+    bspline.threshold_source: training  # the published thresholds belong to 250 Hz data
+  live_models: results/live_models    # filled by: python3.13 -m src.main train-live
+  recordings: recordings              # sessions with gaze data, not in git
+  show_feedback: true                 # [X] draw gaze and camera image during trials

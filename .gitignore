@@ -18,5 +18,9 @@ __pycache__/
 !/data/processed/.gitkeep
 !/results/.gitkeep
 
+# Gaze recordings of people and the downloaded face model
+/recordings/
+/models/
+
 # Local tool state
 .gstack/
