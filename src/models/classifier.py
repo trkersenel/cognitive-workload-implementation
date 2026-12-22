@@ -29,21 +29,35 @@ class WorkloadEstimator(ABC):
 
     Attributes:
         name: Identifier used in the configuration and on the command line.
-        requires_target: True if the model needs the stimulus position. Such a model cannot
-            run in the webcam application, where the target is unknown.
+        requires_target: True if the model needs the stimulus position. Such a model can only run
+            while the application shows its own target.
+        needs_even_sampling: True if the features depend on a fixed number of evenly spaced samples.
+            The other models read the timestamps and accept the irregular frames of a webcam.
     """
 
     name: ClassVar[str]
     requires_target: ClassVar[bool]
+    needs_even_sampling: ClassVar[bool] = False
 
     def __init__(self, config: Config) -> None:
         self.config = config
 
     @abstractmethod
     def extract_features(
-        self, gaze: GazeSegment, target_xy: FloatArray | None = None
+        self,
+        gaze: GazeSegment,
+        target_xy: FloatArray | None = None,
+        scale_xy: FloatArray | None = None,
     ) -> FloatArray:
-        """Compute the features of one stretch of gaze."""
+        """Compute the features of one stretch of gaze.
+
+        Args:
+            gaze: Gaze without lost samples, in screen pixels.
+            target_xy: Stimulus position at each gaze sample.
+            scale_xy: Points that span the whole stimulus path. They set the scale when the gaze is
+                a short window, in which the target covers only a part of its path. By default the
+                scale comes from ``target_xy``.
+        """
 
     @abstractmethod
     def fit_features(

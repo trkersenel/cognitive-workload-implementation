@@ -97,11 +97,14 @@ class KalmanEstimator(SvmEstimator):
     requires_target = False
 
     def extract_features(
-        self, gaze: GazeSegment, target_xy: FloatArray | None = None
+        self,
+        gaze: GazeSegment,
+        target_xy: FloatArray | None = None,
+        scale_xy: FloatArray | None = None,
     ) -> FloatArray:
         xy = normalize_gaze(
             gaze.xy,
-            target_xy,
+            target_xy if scale_xy is None else scale_xy,
             self.config.get("kalman.normalization"),
             self.config.get("dataset.screen_size_px"),
         )

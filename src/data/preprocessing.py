@@ -1,4 +1,4 @@
-"""Preprocessing steps: trimming, lost samples, normalization.
+"""Preprocessing steps: trimming, lost samples, normalization, resampling, sliding windows.
 
 Nothing here is learned from participants, so no step can leak information between folds.
 """
@@ -14,6 +14,7 @@ import numpy as np
 from src.config import Config
 from src.contracts import FloatArray, GazeSegment, Trial
 from src.data.loader import Clock
+from src.features.gaze_features import moving_average
 
 
 class MissingSamples(str, Enum):
@@ -95,3 +96,46 @@ def preprocess(trials: Sequence[Trial], variant: Variant) -> list[Trial]:
     """
     trimmed = [trim(t, variant.discard_onset_s, variant.discard_ending_s) for t in trials]
     return [replace(t, gaze=fill_missing(t.gaze, variant.missing_samples)) for t in trimmed]
+
+
+def resample(trial: Trial, rate_hz: float) -> Trial:
+    """Read a trial at another sampling rate, linearly interpolated between its samples.
+
+    Used to see the 250 Hz recordings as a 30 Hz camera would. Values are not averaged first,
+    because a camera frame is also close to a single moment. The trial must not contain NaN.
+    """
+    times = trial.gaze.timestamps_s
+    count = int(np.floor((times[-1] - times[0]) * rate_hz + 1e-6)) + 1
+    new_times = times[0] + np.arange(count) / rate_hz
+
+    def read(path: FloatArray) -> FloatArray:
+        return np.column_stack([np.interp(new_times, times, path[:, axis]) for axis in range(2)])
+
+    gaze = GazeSegment(new_times, read(trial.gaze.xy), trial.gaze.space)
+    return replace(trial, gaze=gaze, target_xy=read(trial.target_xy))
+
+
+def smooth_gaze(gaze: GazeSegment, frames: int) -> GazeSegment:
+    """Average each sample with the ``frames - 1`` samples before it, like gazetimation does."""
+    if frames <= 1:
+        return gaze
+    xy = np.column_stack([moving_average(gaze.xy[:, axis], frames) for axis in range(2)])
+    return GazeSegment(gaze.timestamps_s, xy, gaze.space)
+
+
+def sliding_windows(trial: Trial, window_s: float, step_s: float) -> list[Trial]:
+    """Cut a trial into overlapping windows of ``window_s`` that start every ``step_s``."""
+    if window_s <= 0 or step_s <= 0:
+        raise ValueError("window_s and step_s must be positive")
+    times = trial.gaze.timestamps_s - trial.gaze.timestamps_s[0]
+    sample_s = float(np.median(np.diff(times)))
+    windows = []
+    start = 0.0
+    while start + window_s <= times[-1] + 1.5 * sample_s:
+        first, last = np.searchsorted(times, [start - sample_s / 2, start + window_s - sample_s / 2])
+        gaze = GazeSegment(
+            trial.gaze.timestamps_s[first:last], trial.gaze.xy[first:last], trial.gaze.space
+        )
+        windows.append(replace(trial, gaze=gaze, target_xy=trial.target_xy[first:last]))
+        start += step_s
+    return windows

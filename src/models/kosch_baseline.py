@@ -19,14 +19,19 @@ class KoschEstimator(SvmEstimator):
 
     name = "kosch"
     requires_target = True
+    needs_even_sampling = True
 
     def extract_features(
-        self, gaze: GazeSegment, target_xy: FloatArray | None = None
+        self,
+        gaze: GazeSegment,
+        target_xy: FloatArray | None = None,
+        scale_xy: FloatArray | None = None,
     ) -> FloatArray:
         if target_xy is None:
             raise ValueError("The Kosch model needs the target path")
+        reference = target_xy if scale_xy is None else scale_xy
         distance = euclidean_distance(
-            minmax_normalize(gaze.xy, target_xy), minmax_normalize(target_xy, target_xy)
+            minmax_normalize(gaze.xy, reference), minmax_normalize(target_xy, reference)
         )
         step_s = float(np.median(np.diff(gaze.timestamps_s)))
         window = max(1, round(self.config.get("preprocessing.moving_average_window_s") / step_s))
