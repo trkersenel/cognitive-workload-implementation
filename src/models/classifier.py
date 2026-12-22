@@ -134,7 +134,21 @@ def build_svm(
 
 def classify_by_threshold(deviation: float, threshold: float) -> WorkloadLevel:
     """Return HIGH when the spline deviation exceeds the threshold."""
-    raise NotImplementedError("Phase 2, M4")
+    return WorkloadLevel.HIGH if deviation > threshold else WorkloadLevel.LOW
+
+
+def shape_from_correlation(
+    correlation: float, correlation_ranges: Mapping[str, Sequence[float]]
+) -> str:
+    """Return the trajectory shape whose range contains the correlation.
+
+    The paper gives r > 0.8, 0.6 <= r <= 0.8 and r < 0.6, so both limits belong to the middle.
+    """
+    lowest, middle, highest = sorted(correlation_ranges, key=lambda k: correlation_ranges[k][0])
+    low, high = correlation_ranges[middle]
+    if correlation < low:
+        return lowest
+    return middle if correlation <= high else highest
 
 
 def select_adaptive_threshold(
@@ -143,4 +157,25 @@ def select_adaptive_threshold(
     correlation_ranges: Mapping[str, Sequence[float]],
 ) -> float:
     """Choose a threshold from the correlation between the spline axes."""
-    raise NotImplementedError("Phase 2, M4")
+    return thresholds[shape_from_correlation(correlation, correlation_ranges)]
+
+
+def fit_threshold(deviations: FloatArray, labels: FloatArray) -> float:
+    """Return the threshold with the highest MCC. Must only receive training data.
+
+    Candidates lie halfway between neighbouring deviations. The lowest of equally good ones wins.
+    """
+    order = np.argsort(deviations)
+    values, high = deviations[order], np.asarray(labels, dtype=float)[order]
+    n_high, n = high.sum(), len(high)
+    if n_high in (0, n):
+        raise ValueError("Fitting a threshold needs both low and high workload")
+    fn = np.cumsum(high)[:-1]  # everything up to the candidate is called LOW
+    tn = np.arange(1, n) - fn
+    tp, fp = n_high - fn, (n - n_high) - tn
+    mcc = (tp * tn - fp * fn) / np.sqrt((tp + fp) * n_high * (n - n_high) * (tn + fn))
+    mcc[np.diff(values) <= 0] = -np.inf  # equal deviations cannot be separated
+    if np.isneginf(mcc).all():
+        raise ValueError("All deviations are equal")
+    best = int(np.argmax(mcc))
+    return float((values[best] + values[best + 1]) / 2)
