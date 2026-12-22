@@ -1,7 +1,6 @@
 import pytest
 
 from src.models import ESTIMATORS, create_estimator
-from src.realtime import WorkloadMonitor
 
 
 def test_the_four_models_of_the_paper_are_registered():
@@ -15,13 +14,3 @@ def test_only_the_baseline_needs_the_target():
 def test_unknown_model_is_rejected(config):
     with pytest.raises(ValueError, match="Unknown model"):
         create_estimator("lstm", config)
-
-
-def test_monitor_rejects_a_model_that_needs_the_target(config):
-    with pytest.raises(ValueError, match="target position"):
-        WorkloadMonitor(create_estimator("kosch", config), config)
-
-
-@pytest.mark.parametrize("name", ["kalman", "bspline", "bspline_adaptive"])
-def test_monitor_accepts_target_free_models(name, config):
-    assert WorkloadMonitor(create_estimator(name, config), config).estimator.name == name

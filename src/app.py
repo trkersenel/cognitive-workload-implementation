@@ -1,0 +1,378 @@
+"""Runs a webcam session: camera check, calibration, pursuit trials, recording.
+
+Everything here runs in the main thread, once per displayed image. The camera has its own thread inside
+the feed. All times come from one monotonic clock.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections import deque
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+import numpy as np
+
+from src.config import Config
+from src.contracts import FloatArray, GazeSample, TrajectoryType
+from src.evaluation.live_models import LiveModel, load_live_models
+from src.eye_tracking.calibration import (
+    CalibrationError,
+    CalibrationPoint,
+    CalibrationQuality,
+    ScreenCalibration,
+    fit_calibration,
+    load_calibration,
+    measure_quality,
+    save_calibration,
+)
+from src.eye_tracking.feeds import GazeFeed, Observation
+from src.performance import ResourceMeter
+from src.realtime import MonitorState, WorkloadMonitor
+from src.recording import CALIBRATION, VALIDATION, SessionWriter
+from src.stimulus import Stimulus
+from src.synchronization import TargetTrack
+from src.visualization.dashboard import (
+    KEY_SPACE,
+    QUIT_KEYS,
+    Display,
+    ScreenInfo,
+    TrialView,
+    draw_message,
+    draw_target,
+    draw_trial,
+    new_canvas,
+)
+
+logger = logging.getLogger(__name__)
+
+NO_TARGET = (float("nan"), float("nan"))
+TRAIL_SAMPLES = 45
+RECENT_SAMPLES = 90
+
+
+class SessionCancelled(Exception):
+    """The user pressed Escape or q."""
+
+
+@dataclass(frozen=True)
+class TrialPlan:
+    """One trial to run. ``n_back`` is what the experimenter states, never a prediction."""
+
+    stimulus: Stimulus
+    duration_s: float
+    n_back: int | None = None
+
+
+class SessionRunner:
+    """Runs one session.
+
+    Args:
+        config: Project configuration.
+        feed: Source of gaze.
+        display: Where to draw.
+        writer: Open session recording.
+        screen: Size of the screen.
+        live_models: Folder with the prepared models.
+        calibration_path: Where the latest calibration is kept.
+        reuse_calibration: Use the stored calibration instead of making a new one.
+        clock: Monotonic clock, shared with the feed.
+    """
+
+    def __init__(
+        self,
+        config: Config,
+        feed: GazeFeed,
+        display: Display,
+        writer: SessionWriter,
+        screen: ScreenInfo,
+        live_models: Path,
+        calibration_path: Path,
+        reuse_calibration: bool = False,
+        clock: Callable[[], float] = time.perf_counter,
+    ) -> None:
+        self.config = config
+        self.feed = feed
+        self.display = display
+        self.writer = writer
+        self.screen = screen
+        self.calibration: ScreenCalibration | None = None
+        self.quality: CalibrationQuality | None = None
+        self.models: list[LiveModel] = []
+        self._live_models = live_models
+        self._calibration_path = calibration_path
+        self._reuse_calibration = reuse_calibration
+        self._clock = clock
+        self._empty = new_canvas(display.size_px)
+        self._canvas = self._empty.copy()
+        self._recent: deque[GazeSample] = deque(maxlen=RECENT_SAMPLES)
+        writer.info.update(
+            source=feed.source,
+            simulated=feed.source != "webcam",
+            config=config.to_dict(),
+            config_sha256=config.sha256(),
+            screen_px=screen.size_px,
+            screen_mm=screen.size_mm,
+            screen_measured=screen.measured,
+            feedback_visible=config.get("realtime.show_feedback"),
+        )
+
+    def run(self, plans: Sequence[TrialPlan]) -> None:
+        """Run the whole session. Raises ``SessionCancelled`` if the user stops it."""
+        meter = ResourceMeter()
+        try:
+            self._welcome()
+            self._calibrate()
+            for number, plan in enumerate(plans, start=1):
+                self._pause(
+                    [
+                        f"Trial {number} of {len(plans)}",
+                        "Follow the white target with your eyes. Keep your head still.",
+                        f"{plan.stimulus.trajectory.value}, {plan.stimulus.speed_name}, "
+                        f"{plan.duration_s:.0f} seconds",
+                        "SPACE: start     ESC: quit",
+                    ]
+                )
+                self._run_trial(str(number), plan)
+        finally:
+            self.writer.info["resources"] = meter.read()
+            self.writer.info["camera"] = self.feed.describe()
+
+    # One displayed image
+
+    def _show(self) -> int:
+        """Show the canvas, clear it for the next image and return the pressed key."""
+        key = self.display.show(self._canvas)
+        np.copyto(self._canvas, self._empty)
+        if key in QUIT_KEYS:
+            raise SessionCancelled
+        return key
+
+    def _poll(self) -> list[Observation]:
+        observations = self.feed.poll()
+        self._recent.extend(observation.sample for observation in observations)
+        return observations
+
+    def _camera_status(self) -> tuple[float, float]:
+        """Return frame rate and share of valid samples over the last three seconds."""
+        if len(self._recent) < 3:
+            return 0.0, 0.0
+        span = self._recent[-1].timestamp_s - self._recent[0].timestamp_s
+        return (len(self._recent) - 1) / span, sum(s.valid for s in self._recent) / len(self._recent)
+
+    def _pause(self, lines: Sequence[str], keys: Sequence[int] = (KEY_SPACE,)) -> int:
+        """Show a message until one of the keys is pressed."""
+        self.feed.look_at(lambda _: np.array([0.5, 0.5]))
+        while True:
+            fps, valid = self._camera_status()
+            status = f"camera {fps:.0f} frames/s, eyes found in {valid:.0%} of frames"
+            draw_message(self._canvas, [*lines, "", status], self.feed.preview)
+            key = self._show()
+            self._poll()
+            if key in keys:
+                return key
+
+    def _welcome(self) -> None:
+        source = "Webcam" if self.feed.source == "webcam" else "SIMULATED GAZE - NOT A PERSON"
+        self._pause(
+            [
+                "Cognitive workload from eye movements",
+                "Experimental research software. Not a medical or safety device.",
+                f"Source: {source}",
+                "Sit about 55 cm from the screen, with light on your face, and keep your head still.",
+                "SPACE: continue     ESC: quit",
+            ]
+        )
+
+    # Calibration
+
+    def _calibration_context(self) -> dict[str, object]:
+        return {
+            "source": self.feed.source,
+            "screen_px": list(self.screen.size_px),
+            "device_index": self.config.get("webcam.device_index"),
+            "frame_size_px": self.config.get("webcam.frame_size_px"),
+            "pose_fit": self.config.get("webcam.pose_fit"),
+        }
+
+    def _calibrate(self) -> None:
+        context = self._calibration_context()
+        if self._reuse_calibration:
+            self.calibration, self.quality = load_calibration(self._calibration_path, context)
+        while self.calibration is None or self.quality is None:
+            self._pause(
+                [
+                    "Calibration",
+                    "Look at each point until it disappears. Move only your eyes.",
+                    "SPACE: start     ESC: quit",
+                ]
+            )
+            try:
+                self._measure_calibration()
+            except CalibrationError as error:
+                logger.warning("Calibration failed: %s", error)
+                self._pause(["Calibration failed", str(error), "SPACE: try again     ESC: quit"])
+                continue
+            if self._pause(self._describe_quality(), (KEY_SPACE, ord("r"))) == ord("r"):
+                self.calibration = None
+        save_calibration(self._calibration_path, self.calibration, self.quality, context)
+        self.models = self._load_models()
+        self.writer.info["calibration"] = {
+            **asdict(self.quality),
+            "mapping": self.calibration.to_dict(),
+        }
+        self.writer.info["models"] = {
+            model.name: {
+                "usable": model.estimator is not None,
+                "reason": model.reason,
+                "validation": None if model.validation is None else asdict(model.validation),
+            }
+            for model in self.models
+        }
+
+    def _load_models(self) -> list[LiveModel]:
+        return load_live_models(self._live_models, self.config, self.quality.sample_noise)
+
+    def _measure_calibration(self) -> None:
+        minimum = self.config.get("calibration.min_samples")
+        points = self._show_points(self.config.get("calibration.points"), CALIBRATION)
+        calibration = fit_calibration(points, minimum)
+        checks = self._show_points(self.config.get("calibration.validation_points"), VALIDATION)
+        self.quality = measure_quality(
+            calibration,
+            checks,
+            minimum,
+            self.screen.size_mm,
+            self.config.get("calibration.viewing_distance_mm"),
+        )
+        self.calibration = calibration
+
+    def _show_points(self, positions: Sequence[Sequence[float]], label: str) -> list[CalibrationPoint]:
+        settle = self.config.get("calibration.settle_s")
+        total = settle + self.config.get("calibration.collect_s")
+        points = []
+        for x, y in positions:
+            self.feed.look_at(lambda _, xy=(x, y): np.array(xy))
+            started = self._clock()
+            collected = []
+            while (elapsed := self._clock() - started) < total:
+                draw_target(self._canvas, (x, y), elapsed / total)
+                self._show()
+                for observation in self._poll():
+                    sample = observation.sample
+                    if not started + settle <= sample.timestamp_s <= started + total:
+                        continue
+                    self.writer.write_sample(
+                        label,
+                        sample,
+                        None,
+                        (x, y),
+                        observation.gaze_latency_s,
+                        self._clock() - sample.timestamp_s,
+                    )
+                    if sample.valid:
+                        collected.append((sample.x, sample.y))
+            points.append(CalibrationPoint((x, y), np.array(collected).reshape(-1, 2)))
+        return points
+
+    def _describe_quality(self) -> list[str]:
+        q = self.quality
+        lines = [
+            "Calibration result",
+            f"Average error {q.accuracy_mm:.0f} mm ({q.accuracy_deg:.1f} degrees), "
+            f"noise {q.sample_noise:.1%} of the screen width",
+        ]
+        for model in self._load_models():
+            if model.estimator is None:
+                lines.append(f"{model.name}: not usable, {model.reason}")
+            else:
+                lines.append(f"{model.name}: usable, {_evidence(model)}")
+        return [*lines, "SPACE: continue     R: repeat     ESC: quit"]
+
+    # Trials
+
+    def _run_trial(self, trial_id: str, plan: TrialPlan) -> None:
+        stimulus = plan.stimulus
+        monitor = WorkloadMonitor(self.models, self.config, self._clock)
+        reference_s = max(plan.duration_s, self.config.get("stimulus.duration_s"))
+        monitor.start_trial(stimulus.extent(reference_s), stimulus.speed_name)
+        main_model = next(m for m in self.models if m.name == monitor.main_model)
+        view = TrialView(
+            target=(0.0, 0.0),
+            simulated=self.feed.source != "webcam",
+            show_feedback=self.config.get("realtime.show_feedback"),
+            model=main_model.name,
+            evidence=_evidence(main_model),
+            # Where the target does not pass: inside the circle and the rectangle, above the wave.
+            panel_at=(0.5, 0.13 if stimulus.trajectory is TrajectoryType.SINUSOIDAL else 0.5),
+        )
+        trail: deque[tuple[float, float]] = deque(maxlen=TRAIL_SAMPLES)
+        track = TargetTrack()
+        waiting: list[Observation] = []
+        self._poll()  # samples from before the trial
+        started = self._clock()
+
+        def position(timestamp_s: float) -> FloatArray:
+            return stimulus.position(max(0.0, timestamp_s - started))
+
+        self.feed.look_at(position)
+        state = MonitorState(view.indicator, "collecting data")
+        last = started
+        while (now := self._clock()) - started < plan.duration_s:
+            x, y = position(now)
+            view.target = (float(x), float(y))
+            view.trail = tuple(trail)
+            view.preview = self.feed.preview
+            view.fps, view.valid_share = self._camera_status()
+            view.indicator, view.reason = state.indicator, state.reason
+            draw_trial(self._canvas, view)
+            self._show()
+            track.add(now, *view.target)
+            self.writer.write("stimulus", trial_id, now, *view.target)
+            last = now
+
+            waiting += self._poll()
+            # A sample is only used once the target has been drawn before and after it.
+            ready = [o for o in waiting if o.sample.timestamp_s <= track.last_time]
+            waiting = waiting[len(ready) :]
+            for observation in ready:
+                sample = self.calibration.transform(observation.sample)
+                if sample.timestamp_s < started:
+                    continue
+                target = track.at(sample.timestamp_s)
+                if sample.timestamp_s >= started + self.config.get("preprocessing.discard_onset_s"):
+                    state = monitor.update(sample, target)
+                output_latency = self._clock() - sample.timestamp_s
+                self.writer.write_sample(
+                    trial_id,
+                    observation.sample,
+                    sample,
+                    target,
+                    observation.gaze_latency_s,
+                    output_latency,
+                )
+                for decision in state.decisions:
+                    self.writer.write_decision(trial_id, decision, state.indicator, output_latency)
+                state = MonitorState(state.indicator, state.reason)
+                view.tracking = sample.valid
+                view.gaze = (sample.x, sample.y) if sample.valid else None
+                if sample.valid:
+                    trail.append((sample.x, sample.y))
+        self.writer.write(
+            "trials",
+            trial_id,
+            stimulus.trajectory.value,
+            stimulus.speed_name,
+            stimulus.speed_px_s,
+            "" if plan.n_back is None else plan.n_back,
+            started,
+            last,
+        )
+
+
+def _evidence(model: LiveModel) -> str:
+    if model.validation is None:
+        return "no evidence"
+    return f"weak evidence: MCC {model.validation.mcc:.2f} in simulated webcam tests"
