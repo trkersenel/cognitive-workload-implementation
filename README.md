@@ -5,7 +5,8 @@ A Python reproduction of the methods in
 (Dell'Acqua et al., 2025). When people follow a moving target with their eyes, mental effort makes the
 movement less smooth. The paper classifies workload as low or high from that deviation.
 
-> **Status: Phase 2A, offline reproduction, is complete.** The webcam application is not implemented.
+> **Status:** The offline reproduction (Phase 2A) and the webcam application (Phase 2B) are implemented. The
+> webcam application has been tested with simulated gaze, not yet with a real person.
 
 ## Results
 
@@ -53,7 +54,8 @@ python3.13 -m pip install -r requirements.txt
 ```
 
 No virtual environment is needed with Python from python.org. Homebrew's Python blocks global installs, so
-use the python.org version or create an environment there.
+use the python.org version or create an environment there. If `opencv-python` is already installed, remove it
+first: it and `opencv-contrib-python` write to the same folder.
 
 ## Reproduce the results
 
@@ -69,12 +71,33 @@ python3.13 -m src.main report      # tables and figures in docs/results
 
 `evaluate --models kosch kalman` runs a selection, but `report` needs all models. All settings are in
 [`configs/config.yaml`](configs/config.yaml), with the source of each value. `python3.13 -m src.main info`
-lists the ones that are still open. Start the program with `-m src.main`; running `src/main.py` directly does
+lists any that have no value. Start the program with `-m src.main`; running `src/main.py` directly does
 not work.
 
 ```bash
 python3.13 -m pytest               # unit tests, and integration tests if the dataset is present
 ```
+
+## Webcam application
+
+Shows a moving target, estimates gaze from a normal laptop webcam at 30 frames per second, and classifies the
+last 8 s about once per second: green for low, red for high, gray for uncertain.
+
+```bash
+python3.13 -m src.main download-face-model   # 4 MB
+python3.13 -m src.main train-live            # prepares the models, about 70 s, needs the dataset
+python3.13 -m src.main camera-check          # tests the camera, records nothing
+python3.13 -m src.main realtime              # calibration and one trial
+```
+
+Add `--simulate` to try it without a camera. Sessions are saved as CSV files with gaze coordinates. Video is
+never recorded unless the configuration asks for it.
+
+**The estimate is weak.** Under simulated webcam conditions the best model, Kalman, reaches MCC 0.25 and
+recognizes 44% of the high workload windows. Green does not mean that workload is low. The Kosch model does
+not work under these conditions, and the application says so instead of showing a result.
+
+[Usage, performance, deviations from the paper and limitations](docs/webcam.md)
 
 ## Method
 
@@ -96,6 +119,7 @@ paper and what is assumed.
 ## Documentation
 
 - [Results](docs/results.md): comparison with the paper, control experiments, unresolved questions
+- [Webcam application](docs/webcam.md): usage, performance, deviations from the paper, limitations
 - [Paper analysis](docs/paper_analysis.md): methods, assumptions, threats to validity
 - [Architecture](docs/architecture.md): data flow, modules, dependencies, structural changes
 - [Data](data/README.md): download, file format, data quality
@@ -107,7 +131,7 @@ paper and what is assumed.
 - The speed cue cannot be removed from the fast conditions, because the dataset has no fast trials without a
   secondary task.
 - The dataset comes from a 250 Hz infrared eye tracker. Webcam gaze is slower and much less precise, so
-  results on the dataset do not carry over to the webcam.
+  the scores in the table above do not apply to the webcam application.
 - This is a research project, not a medical or safety device.
 
 ## References

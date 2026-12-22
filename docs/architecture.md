@@ -21,14 +21,17 @@ flowchart LR
   subgraph live [Webcam application]
     CAM[webcam] --> GAZE[gaze_estimation] --> CAL[calibration]
     CAL --> MON[WorkloadMonitor<br/>window, majority vote,<br/>green, red or gray] --> VIEW[dashboard]
+    STIM[stimulus] --> SYNC[synchronization] --> MON
+    MON --> REC[(recordings)]
   end
 
+  PRE --> LIVE[live_models<br/>30 Hz, noise, windows] --> MON
   EXP <--> KOSCH & KF & BS & ABS
-  MON <--> KF & BS & ABS
+  MON <--> KOSCH & KF & BS & ABS
 ```
 
-`kosch` has no arrow from the webcam side. It needs the stimulus position, which is unknown there, and
-`WorkloadMonitor` rejects it.
+`kosch` needs the target position. The application knows it, because it draws the target itself, but the model
+fails under webcam conditions and is therefore not used. [Details](webcam.md#which-models-can-be-used)
 
 ## Inside the models
 
@@ -63,12 +66,19 @@ flowchart LR
 | `src/evaluation/experiments.py` | Runs both of the paper's protocols, compares models, saves results |
 | `src/evaluation/diagnostics.py` | Control experiments and sensitivity checks |
 | `src/evaluation/report.py` | Result tables next to the published scores |
-| `src/eye_tracking/webcam.py` | Camera access |
+| `src/evaluation/live_models.py` | Trains and validates the models for webcam conditions, decides which may be used |
+| `src/eye_tracking/webcam.py` | Camera access, timestamps, reconnecting |
 | `src/eye_tracking/gaze_estimation.py` | Frame to gaze point, in camera pixels |
 | `src/eye_tracking/calibration.py` | Camera pixels to screen coordinates |
-| `src/realtime.py` | Smoothing, sliding window, majority vote, indicator state |
+| `src/eye_tracking/feeds.py` | Live gaze from the camera thread or from a simulation |
+| `src/stimulus.py` | Position of the moving target at any time |
+| `src/synchronization.py` | Target position at the time of a gaze sample, delay between target and gaze |
+| `src/realtime.py` | Sliding window, model decisions, majority vote, indicator state |
+| `src/recording.py` | Session files, reading and replaying them |
+| `src/performance.py` | Frame rate, delays, dropped frames, processor and memory |
+| `src/app.py` | Runs a session: camera check, calibration, trials |
 | `src/visualization/figures.py` | Result figures |
-| `src/visualization/dashboard.py` | Live overlay |
+| `src/visualization/dashboard.py` | Window and drawing of the application |
 | `src/main.py` | Command line entry point |
 
 ## Rules
@@ -91,6 +101,7 @@ flowchart LR
 |---|---|
 | Added `src/contracts.py` | The offline and webcam paths need one definition of gaze, trials and labels |
 | Added `src/config.py` | Central parameters need one reader, and missing values must stop the run |
+| Added `src/app.py`, `stimulus.py`, `synchronization.py`, `recording.py`, `performance.py` | Phase 2B asks for each of these parts, and each can be tested without a camera |
 | Added `src/realtime.py` | The paper's sliding window and majority vote are neither eye tracking nor display |
 | Added `docs/` | Paper analysis, architecture and roadmap are deliverables |
 | Added `results/` | Generated output stays apart from input data and out of git. Final tables and figures are in `docs/results/` |
@@ -112,7 +123,9 @@ flowchart LR
 | pandas | Raw files, prediction tables | Reads 850 MB of text in seconds, and tolerates the irregular files |
 | certifi | Dataset download | Python from python.org has no root certificates by default |
 | threadpoolctl | Parallel experiments | Already installed with scikit-learn |
+| opencv-contrib-python | Camera, window, head pose | The variant MediaPipe requires |
+| mediapipe 0.10.33 | Face landmarks | `gazetimation` is built on it. Later versions send usage statistics |
 
 Left out: a Kalman filter package (a small linear filter is easier to check when written out), and any deep
 learning framework (the paper needs none).
-The webcam packages are discussed in the [roadmap](roadmap.md), milestone M5.
+`gazetimation` is not installed but ported, see [webcam application](webcam.md#deviations-from-the-paper).

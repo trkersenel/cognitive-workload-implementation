@@ -202,5 +202,5 @@ default, the simplest literal reading, a physical estimate. They are marked `ASS
 | Trial decision | Majority of the segments, a tie is low | `bspline.trial_aggregation` |
 | r or its absolute value | r as written | `bspline.adaptive.absolute_correlation` |
 
-Still open, needed for the webcam application. These stay `null`, and the code refuses to use them:
-`webcam.calibration`, `realtime.*`.
+The assumptions of the webcam application are listed in
+[its own document](webcam.md#deviations-from-the-paper).
