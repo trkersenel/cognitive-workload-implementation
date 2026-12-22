@@ -11,8 +11,8 @@
 paths:
   raw_data: data/raw/your-eyes-tell   # filled by: python3.13 -m src.main download
   manifest: data/manifest.csv
-  processed_data: data/processed
-  results: results
+  results: results                    # raw results of the experiments, not in git
+  report: docs/results                # tables and figures, in git
 
 random_seed: 42                       # [X]
 
@@ -25,8 +25,9 @@ dataset:
 
 preprocessing:
   discard_onset_s: 2.0                # [K][D] all files have 6500 rows; 6500 - 500 = 6000
-  moving_average_window_s: 1.0        # [P] 250 samples at 250 Hz. ASSUMPTION: the first second
-                                      # averages the samples so far, which keeps 6000 values
+  moving_average_window_s: 1.0        # [P] 250 samples at 250 Hz
+  moving_average_edges: partial       # ASSUMPTION: the first second averages the samples so far,
+                                      # which keeps 6000 values. Or: zero_padded, drop
   moving_average_stride: 1            # [P] in samples
 
 # Two ways of preparing the same recordings. The paper does not mention lost samples, skipped rows
@@ -42,7 +43,6 @@ variants:
     discard_ending_s: 2.0
 
 kosch:
-  normalization: minmax_from_target   # [P] fitted on the target, applied to both
   svm_kernel: linear                  # [P]
   svm_c: 1.0                          # ASSUMPTION: scikit-learn default
   standardize: false                  # ASSUMPTION: neither paper mentions feature scaling
@@ -54,7 +54,6 @@ kalman:
   process_noise: 1.0                  # ASSUMPTION: units/s^1.5. The targets accelerate by about
                                       # 1 unit/s^2, where 1 unit is the range of the target
   measurement_noise: 0.01             # ASSUMPTION: about 10 px or 0.3 degrees of visual angle
-  reference: prediction               # [P] distance to the predicted state
   smooth_distance: false              # ASSUMPTION: the paper mentions smoothing only for Kosch
   statistics: [mean, std, iqr]        # [P] the paper says "including", so maybe incomplete
   smote_neighbors: 5                  # [P] uses SMOTE. ASSUMPTION: imbalanced-learn default
@@ -83,12 +82,8 @@ bspline:
     absolute_correlation: false       # ASSUMPTION: r as written, not |r|
 
 evaluation:
-  cross_validation: leave_one_participant_out   # [P]
-  primary_metric: mcc                 # [P]
-  protocols: [per_condition, all_trials]        # [P] Table 1, [D] Table 2
+  protocols: [per_condition, all_trials]  # [P] Table 1, [D] Table 2
   share_baseline_across_speeds: true  # [D] 0-back exists only at the slow speed
-  metric_aggregation: [fold_mean, pooled]       # [P] text, [D] Table 2 looks pooled
-  significance_test: anova_tukey_hsd  # [P]
 
 webcam:
   device_index: 0                     # [X]

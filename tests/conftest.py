@@ -58,19 +58,20 @@ def pursuit_trial(
     )
 
 
+def build_trials(participants: int = 3, seed: int = 0, n_samples: int = 1500) -> list[Trial]:
+    """A small dataset with the design of the study: 21 trials per participant."""
+    rng = np.random.default_rng(seed)
+    return [
+        pursuit_trial(participant, trajectory, speed, n_back, rng, n_samples)
+        for participant in range(1, participants + 1)
+        for trajectory in TrajectoryType
+        for speed in TargetSpeed
+        for n_back in range(4)
+        if not (n_back == 0 and speed is TargetSpeed.FAST)
+    ]
+
+
 @pytest.fixture
 def make_trials():
-    """Factory for a small dataset with the design of the study: 21 trials per participant."""
-
-    def make(participants: int = 3, seed: int = 0, n_samples: int = 1500) -> list[Trial]:
-        rng = np.random.default_rng(seed)
-        return [
-            pursuit_trial(participant, trajectory, speed, n_back, rng, n_samples)
-            for participant in range(1, participants + 1)
-            for trajectory in TrajectoryType
-            for speed in TargetSpeed
-            for n_back in range(4)
-            if not (n_back == 0 and speed is TargetSpeed.FAST)
-        ]
-
-    return make
+    """The function above as a fixture."""
+    return build_trials

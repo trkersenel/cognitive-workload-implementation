@@ -47,7 +47,7 @@ def read_variant(name: str, config: Config) -> Variant:
 
 
 def trim(trial: Trial, onset_s: float, ending_s: float) -> Trial:
-    """Remove the start of a trial, when the eyes still search the target, and optionally the end."""
+    """Remove the start of a trial, when the eyes search the target, and optionally the end."""
     times = trial.gaze.timestamps_s
     step = times[1] - times[0]
     # Half a step of tolerance keeps rounding errors from adding or dropping a sample.

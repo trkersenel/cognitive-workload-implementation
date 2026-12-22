@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Iterator, Sequence
-from dataclasses import asdict, dataclass
+from collections.abc import Collection, Iterator, Sequence
+from dataclasses import asdict, dataclass, replace
 from enum import Enum
 from itertools import combinations
 from pathlib import Path
@@ -131,8 +131,20 @@ def group_trials(
             ]
 
 
-def run_experiment(name: str, trials: Sequence[Trial], config: Config) -> list[ExperimentResult]:
-    """Evaluate one model by leaving one participant out, once per protocol and condition."""
+def run_experiment(
+    name: str,
+    trials: Sequence[Trial],
+    config: Config,
+    conditions: Collection[str] | None = None,
+) -> list[ExperimentResult]:
+    """Evaluate one model by leaving one participant out, once per protocol and condition.
+
+    Args:
+        name: Model name.
+        trials: Preprocessed trials.
+        config: Model and evaluation settings.
+        conditions: Restrict the per-condition protocol to these, such as "circular-fast".
+    """
     estimator = create_estimator(name, config)
     # Extraction sees one trial at a time and learns nothing, so sharing it across folds is safe.
     features, extraction_ms = {}, {}
@@ -147,6 +159,8 @@ def run_experiment(name: str, trials: Sequence[Trial], config: Config) -> list[E
             trials, protocol, config.get("evaluation.share_baseline_across_speeds")
         )
         for condition, group in groups:
+            if conditions is not None and condition not in conditions:
+                continue
             rows = []
             for fold in leave_one_participant_out(group):
                 model = create_estimator(name, config)
@@ -172,6 +186,26 @@ def run_experiment(name: str, trials: Sequence[Trial], config: Config) -> list[E
             results.append(
                 ExperimentResult(name, protocol, condition, pd.DataFrame(rows), config.sha256())
             )
+    return results
+
+
+def run_models(
+    names: Sequence[str], trials: Sequence[Trial], config: Config
+) -> list[ExperimentResult]:
+    """Evaluate several models. B-spline models run twice.
+
+    The second run, named ``..._trained``, fits the thresholds on the training folds instead of
+    using the published values, which may have been chosen on the test data.
+    """
+    results = []
+    for name in names:
+        results += run_experiment(name, trials, config)
+        if name.startswith("bspline"):
+            trained = config.with_value("bspline.threshold_source", "training")
+            results += [
+                replace(result, estimator=f"{name}_trained")
+                for result in run_experiment(name, trials, trained)
+            ]
     return results
 
 
@@ -208,3 +242,20 @@ def save_results(results: Sequence[ExperimentResult], output_dir: Path) -> Path:
     path.write_text(json.dumps([r.summary() for r in results], indent=2), encoding="utf-8")
     return path
 
+
+def load_results(output_dir: Path) -> list[ExperimentResult]:
+    """Read what ``save_results`` wrote."""
+    summaries = json.loads((output_dir / "summary.json").read_text(encoding="utf-8"))
+    table = pd.read_csv(output_dir / "predictions.csv")
+    keys = ["estimator", "protocol", "condition"]
+    groups = {key: rows.drop(columns=keys) for key, rows in table.groupby(keys)}
+    return [
+        ExperimentResult(
+            s["estimator"],
+            Protocol(s["protocol"]),
+            s["condition"],
+            groups[s["estimator"], s["protocol"], s["condition"] or "all"].reset_index(drop=True),
+            s["config_sha256"],
+        )
+        for s in summaries
+    ]

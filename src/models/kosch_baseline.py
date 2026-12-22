@@ -31,7 +31,10 @@ class KoschEstimator(SvmEstimator):
         step_s = float(np.median(np.diff(gaze.timestamps_s)))
         window = max(1, round(self.config.get("preprocessing.moving_average_window_s") / step_s))
         return moving_average(
-            distance, window, self.config.get("preprocessing.moving_average_stride")
+            distance,
+            window,
+            self.config.get("preprocessing.moving_average_stride"),
+            self.config.get("preprocessing.moving_average_edges"),
         )
 
     def _new_svm(self) -> Pipeline:

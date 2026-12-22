@@ -30,7 +30,7 @@ def segment(xy, rate=250):
 # --- segments and correlation ---
 
 
-@pytest.mark.parametrize("n, seconds, expected", [(6000, 1.0, 24), (5500, 1.0, 22), (6000, 0.5, 48)])
+@pytest.mark.parametrize("n, seconds, expected", [(6000, 1, 24), (5500, 1, 22), (6000, 0.5, 48)])
 def test_segments_have_equal_length_and_do_not_overlap(n, seconds, expected):
     pieces = split_into_segments(segment(np.random.default_rng(0).random((n, 2))), seconds)
     assert [len(p) for p in pieces] == [round(250 * seconds)] * expected

@@ -1,6 +1,6 @@
 """Reads the dataset of Kosch et al. (2018) into ``Trial`` objects.
 
-This is the only module that knows the raw file format, which was established by inspecting the files:
+This is the only module that knows the raw file format. It was established by inspecting the files:
 
 * ``p<id>/<trajectory>_<n-back>_<speed>.txt``: 6500 rows without a header, one row per sample at
   250 Hz. Fields are separated by tabs, in two files of participant 9 by commas. Field 1 is a

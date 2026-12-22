@@ -4,6 +4,7 @@ scipy>=1.14,<2         # cubic B-splines, Pearson correlation, statistical tests
 pandas>=2.2,<4         # reading the raw files, result tables
 scikit-learn>=1.5,<2   # linear SVM, group cross-validation, metrics
 imbalanced-learn>=0.14,<1  # SMOTE, used by the Kalman model
+threadpoolctl>=3       # keeps parallel experiments from competing for cores
 matplotlib>=3.9,<4     # result figures
 PyYAML>=6.0,<7         # configuration file
 certifi                # root certificates for the dataset download

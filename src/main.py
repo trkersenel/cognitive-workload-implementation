@@ -8,12 +8,17 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+import pandas as pd
+
 from src.config import DEFAULT_CONFIG_PATH, PROJECT_ROOT, Config, ConfigError, load_config
 from src.data.download import download_dataset
 from src.data.loader import Clock, build_dataset_report, load_dataset
 from src.data.preprocessing import preprocess, read_variant
-from src.evaluation.experiments import run_experiment, save_results
+from src.evaluation.diagnostics import run_diagnostics
+from src.evaluation.experiments import load_results, run_models, save_results
+from src.evaluation.report import build_report
 from src.models import ESTIMATORS
+from src.visualization.figures import save_figures
 
 logger = logging.getLogger(__name__)
 
@@ -61,9 +66,32 @@ def evaluate(config: Config, names: Sequence[str]) -> None:
     for variant_name in config.get("variants"):
         variant = read_variant(variant_name, config)
         trials = preprocess(load_dataset(raw_dir, config, variant.clock), variant)
-        results = [result for name in names for result in run_experiment(name, trials, config)]
-        path = save_results(results, PROJECT_ROOT / config.get("paths.results") / variant_name)
+        path = save_results(
+            run_models(names, trials, config),
+            PROJECT_ROOT / config.get("paths.results") / variant_name,
+        )
         logger.info("Results written to %s", path)
+
+
+def diagnose(config: Config) -> None:
+    """Run the control experiments and sensitivity checks."""
+    table = run_diagnostics(PROJECT_ROOT / config.get("paths.raw_data"), config)
+    path = PROJECT_ROOT / config.get("paths.results") / "diagnostics.csv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    table.to_csv(path, index=False, float_format="%.4f")
+    logger.info("%d rows written to %s", len(table), path)
+
+
+def report(config: Config) -> None:
+    """Turn the saved results into the tables and figures in docs/results."""
+    saved = PROJECT_ROOT / config.get("paths.results")
+    results = {name: load_results(saved / name) for name in config.get("variants")}
+    diagnostics = saved / "diagnostics.csv"
+    table = pd.read_csv(diagnostics) if diagnostics.exists() else None
+    output = PROJECT_ROOT / config.get("paths.report")
+    save_figures(results, output)
+    (output / "tables.md").write_text(build_report(results, table), encoding="utf-8")
+    logger.info("Tables and figures written to %s", output)
 
 
 def run_realtime(config: Config) -> None:
@@ -82,6 +110,8 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser("validate", help="check the raw files and write a quality report")
     evaluation = commands.add_parser("evaluate", help="run offline experiments")
     evaluation.add_argument("--models", nargs="+", choices=ESTIMATORS, default=list(ESTIMATORS))
+    commands.add_parser("diagnose", help="run control experiments and sensitivity checks")
+    commands.add_parser("report", help="write tables and figures from saved results")
     commands.add_parser("realtime", help="run the webcam application")
     return parser
 
@@ -103,6 +133,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             validate(config)
         elif args.command == "evaluate":
             evaluate(config, args.models)
+        elif args.command == "diagnose":
+            diagnose(config)
+        elif args.command == "report":
+            report(config)
         else:
             run_realtime(config)
     except ConfigError as error:
