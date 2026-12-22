@@ -19,7 +19,7 @@ def load_dataset(raw_dir: Path, config: Config) -> list[Trial]:
         config: Uses ``dataset.*``, including the excluded participants.
 
     Returns:
-        Trials in screen pixels, sorted by participant. The paper's setup yields 357.
+        Trials in screen pixels, sorted by participant. The paper's exclusions leave 357.
 
     Raises:
         FileNotFoundError: If ``raw_dir`` has no dataset files.

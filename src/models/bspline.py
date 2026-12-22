@@ -12,7 +12,7 @@ def fit_bspline(
     gaze: GazeSegment, degree: int, n_interior_knots: int, smoothing_factor: float
 ) -> FloatArray:
     """Fit x(t) and y(t) separately and return the fitted path, shape (n, 2)."""
-    raise NotImplementedError("Phase 2, M4: knots and smoothing are not known yet")
+    raise NotImplementedError("Phase 2, M4: the paper gives no knots or smoothing")
 
 
 def spline_deviation(gaze: GazeSegment, fitted_xy: FloatArray) -> float:

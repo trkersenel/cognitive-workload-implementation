@@ -31,7 +31,7 @@ def show_info(config: Config) -> None:
 def evaluate(config: Config, names: Sequence[str]) -> None:
     """Run the offline experiments for the given models."""
     trials = preprocess(load_dataset(PROJECT_ROOT / config.get("paths.raw_data"), config), config)
-    results = [run_experiment(name, trials, config) for name in names]
+    results = [result for name in names for result in run_experiment(name, trials, config)]
     path = save_results(results, PROJECT_ROOT / config.get("paths.results"))
     logger.info("Results written to %s", path)
 

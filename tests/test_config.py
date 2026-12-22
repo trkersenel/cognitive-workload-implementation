@@ -11,6 +11,7 @@ from src.config import (
     load_config,
 )
 from src.contracts import TrajectoryType
+from src.evaluation.experiments import Protocol
 
 
 def test_moving_average_is_one_second_of_dataset_samples(config):
@@ -21,6 +22,24 @@ def test_moving_average_is_one_second_of_dataset_samples(config):
 def test_adaptive_thresholds_cover_every_trajectory(config):
     thresholds = config.get("bspline.adaptive.thresholds")
     assert set(thresholds) == {trajectory.value for trajectory in TrajectoryType}
+
+
+def test_correlation_ranges_cover_every_value_once(config):
+    ranges = config.get("bspline.adaptive.correlation_ranges")
+    assert set(ranges) == set(config.get("bspline.adaptive.thresholds"))
+    ordered = sorted(ranges.values())
+    assert ordered[0][0] == -1.0 and ordered[-1][1] == 1.0
+    assert all(left[1] == right[0] for left, right in zip(ordered, ordered[1:]))
+
+
+def test_expected_trials_match_the_design(config):
+    participants = 20 - len(config.get("dataset.excluded_participants"))
+    trials_per_participant = 3 * (1 + 3 * 2)
+    assert participants * trials_per_participant == config.get("dataset.expected_trials")
+
+
+def test_protocols_are_known(config):
+    assert config.get("evaluation.protocols") == [protocol.value for protocol in Protocol]
 
 
 def test_null_parameter_cannot_be_read(config):

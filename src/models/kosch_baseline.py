@@ -9,7 +9,7 @@ from src.models.classifier import WorkloadEstimator
 
 
 class KoschEstimator(WorkloadEstimator):
-    """Gaze-to-target distance -> moving average -> linear SVM on the full signal."""
+    """Min-max scaling by the target -> distance -> moving average -> linear SVM."""
 
     name = "kosch"
     requires_target = True

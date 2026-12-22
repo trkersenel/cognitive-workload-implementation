@@ -12,9 +12,9 @@ class GazeKalmanFilter:
     """Tracks gaze and provides a virtual reference path.
 
     Args:
-        state_model: Motion model of the state. Not known yet.
-        process_noise: Process noise parameter. Not known yet.
-        measurement_noise: Measurement noise parameter. Not known yet.
+        state_model: Motion model of the state. The paper does not name it.
+        process_noise: Process noise parameter. Not given in the paper.
+        measurement_noise: Measurement noise parameter. Not given in the paper.
     """
 
     def __init__(self, state_model: str, process_noise: float, measurement_noise: float) -> None:
@@ -23,7 +23,7 @@ class GazeKalmanFilter:
         self.measurement_noise = measurement_noise
 
     def reference_path(self, gaze: GazeSegment) -> FloatArray:
-        """Return the reference position for each gaze sample, shape (n, 2).
+        """Return the predicted position for each gaze sample, shape (n, 2).
 
         Time steps come from the timestamps, because webcam frames are not evenly spaced.
         """
@@ -31,7 +31,7 @@ class GazeKalmanFilter:
 
 
 class KalmanEstimator(WorkloadEstimator):
-    """Gaze-to-prediction distance -> mean, std, iqr -> linear SVM."""
+    """Gaze-to-prediction distance -> mean, std, iqr -> SMOTE (training only) -> SVM."""
 
     name = "kalman"
     requires_target = False

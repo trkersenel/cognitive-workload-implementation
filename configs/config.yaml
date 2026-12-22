@@ -1,10 +1,10 @@
 # Central configuration.
 #
 # Where a value comes from (see docs/paper_analysis.md):
-#   [E] excerpt of the reference paper    [K] Kosch et al. 2018
+#   [P] reference paper                   [K] Kosch et al. 2018
 #   [D] derived from those facts          [X] engineering choice of this project
 #
-# null = the detail has not been found yet. The code raises UnresolvedParameterError
+# null = the paper does not say. The code raises UnresolvedParameterError
 # when it needs a null value, so a guess can never slip into a result.
 # When you fill one in, add its source or mark it "ASSUMPTION".
 
@@ -18,65 +18,73 @@ random_seed: 42                       # [X]
 dataset:
   sampling_rate_hz: 250               # [K]
   screen_size_px: [1680, 1050]        # [K]
-  excluded_participants: [11, 17]     # [E] calibration problems
-  corrupted_participant: null         # third excluded participant, ID not found
-  expected_trials: 357                # [E] 17 participants x 21 trials
-  samples_per_trial: 6000             # [E]
+  excluded_participants: [9, 11, 17]  # [P] 9: corrupted files; 11, 17: poor calibration
+  expected_trials: 357                # [P] 17 participants x 21 trials
+  samples_per_trial: 6000             # [P]
 
 preprocessing:
-  discard_onset_s: null               # Kosch et al. drop 2.0 s; not confirmed for this paper
+  discard_onset_s: 2.0                # [K][D] 26 s trials minus 2 s = 6000 samples
   missing_samples: null               # blinks and tracking loss: drop, interpolate, keep
-  normalization: null
   length_alignment: null              # how trials reach samples_per_trial
-  moving_average_window_s: 1.0        # [E] 250 samples at 250 Hz
-  moving_average_stride: 1            # [E] in samples
+  moving_average_window_s: 1.0        # [P] 250 samples at 250 Hz
+  moving_average_stride: 1            # [P] in samples
 
 kosch:
-  svm_kernel: linear                  # [E]
+  normalization: minmax_from_target   # [P] fitted on the target, applied to both
+  svm_kernel: linear                  # [P]
   svm_c: null
   standardize: null
 
 kalman:
+  normalization: null                 # the target's range is unknown here
   state_model: null
   process_noise: null
   measurement_noise: null
-  reference: null                     # "prediction" or "corrected"
+  reference: prediction               # [P] distance to the predicted state
   smooth_distance: null
-  statistics: [mean, std, iqr]        # [E] the paper says "including", so maybe incomplete
-  svm_kernel: linear                  # [E]
+  statistics: [mean, std, iqr]        # [P] the paper says "including", so maybe incomplete
+  smote_neighbors: null               # [P] uses SMOTE, without its settings
+  svm_kernel: null
   svm_c: null
   standardize: null
 
 bspline:
-  degree: 3                           # [E]
+  normalization: null                 # the target's range is unknown here
+  degree: 3                           # [P]
   segment_s: null
   n_interior_knots: null
   smoothing_factor: null
   threshold: null                     # fixed threshold of the non-adaptive model
   trial_aggregation: null             # segment decisions -> trial decision
   adaptive:
-    thresholds:                       # [E] heuristic values
+    thresholds:                       # [P] heuristic values
       circular: 0.0203
       sinusoidal: 0.0252
       rectangular: 0.0272
-    correlation_ranges: null          # Pearson r -> threshold
+    correlation_ranges:               # [P] Pearson r that selects each threshold
+      rectangular: [-1.0, 0.6]
+      sinusoidal: [0.6, 0.8]
+      circular: [0.8, 1.0]
+    absolute_correlation: null        # use |r| instead of r
 
 evaluation:
-  cross_validation: leave_one_participant_out   # [E]
-  primary_metric: mcc                 # [E]
-  share_baseline_across_speeds: null
-  metric_aggregation: null            # "pooled" or "fold_mean"
-  significance_test: null
+  cross_validation: leave_one_participant_out   # [P]
+  primary_metric: mcc                 # [P]
+  protocols: [per_condition, all_trials]        # [P] Table 1, [D] Table 2
+  share_baseline_across_speeds: true  # [D] 0-back exists only at the slow speed
+  metric_aggregation: [fold_mean, pooled]       # [P] text, [D] Table 2 looks pooled
+  significance_test: anova_tukey_hsd  # [P]
 
 webcam:
   device_index: 0                     # [X]
   frame_size_px: [640, 480]           # [X]
-  target_fps: 30                      # [E]
+  target_fps: 30                      # [P]
   calibration: null
 
 realtime:
-  estimator: null                     # kalman, bspline or bspline_adaptive
+  estimator: bspline_adaptive         # [D] suggested by the text, not stated
   gaze_smoothing: null
   window_s: null
   step_s: null
   vote_length: null                   # number of decisions in the majority vote
+  uncertain_rule: null                # when the indicator turns gray

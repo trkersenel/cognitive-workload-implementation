@@ -1,7 +1,7 @@
 """Mapping from camera coordinates to normalized screen coordinates.
 
 ``gazetimation`` returns points in the camera image, while the dataset uses screen positions.
-No excerpt of the paper describes a calibration, so this stage is a requirement of this project.
+The paper does not describe a calibration, so this stage is a requirement of this project.
 """
 
 from __future__ import annotations

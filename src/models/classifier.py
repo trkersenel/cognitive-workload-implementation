@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
-from typing import Any, ClassVar
+from typing import ClassVar
 
 from sklearn.pipeline import Pipeline
 
@@ -39,13 +39,18 @@ class WorkloadEstimator(ABC):
         """Classify one stretch of gaze.
 
         Args:
-            gaze: Preprocessed gaze.
+            gaze: Gaze after ``preprocess``, in screen coordinates.
             target_xy: Stimulus positions, only for models with ``requires_target``.
         """
 
 
-def build_linear_svm(c: float, standardize: bool, seed: int) -> Pipeline:
-    """Create the untrained linear SVM used by the Kosch and Kalman models."""
+def build_svm(
+    kernel: str, c: float, standardize: bool, seed: int, smote_neighbors: int | None = None
+) -> Pipeline:
+    """Create the untrained SVM used by the Kosch and Kalman models.
+
+    With ``smote_neighbors``, SMOTE becomes a pipeline step, so it only ever sees training data.
+    """
     raise NotImplementedError("Phase 2, M2")
 
 
@@ -57,7 +62,7 @@ def classify_by_threshold(deviation: float, threshold: float) -> WorkloadLevel:
 def select_adaptive_threshold(
     correlation: float,
     thresholds: Mapping[str, float],
-    correlation_ranges: Mapping[str, Any],
+    correlation_ranges: Mapping[str, Sequence[float]],
 ) -> float:
     """Choose a threshold from the correlation between the spline axes."""
-    raise NotImplementedError("Phase 2, M4: the correlation ranges are not known yet")
+    raise NotImplementedError("Phase 2, M4")

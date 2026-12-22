@@ -8,8 +8,8 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import NDArray
 
-from src.contracts import WorkloadEstimate
 from src.evaluation.experiments import ExperimentResult
+from src.realtime import Indicator
 
 
 def plot_model_comparison(results: Sequence[ExperimentResult], output_path: Path) -> None:
@@ -17,8 +17,6 @@ def plot_model_comparison(results: Sequence[ExperimentResult], output_path: Path
     raise NotImplementedError("Phase 2, M4")
 
 
-def draw_overlay(
-    image: NDArray[np.uint8], estimate: WorkloadEstimate | None
-) -> NDArray[np.uint8]:
-    """Return a copy of a camera image with the current workload estimate on it."""
+def draw_overlay(image: NDArray[np.uint8], indicator: Indicator) -> NDArray[np.uint8]:
+    """Return a copy of a camera image with the green, red or gray indicator on it."""
     raise NotImplementedError("Phase 2, M6")
