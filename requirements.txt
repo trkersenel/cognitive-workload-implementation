@@ -1,0 +1,10 @@
+# Research and test dependencies. All have Apple Silicon wheels and need no GPU.
+numpy>=2.0,<3          # arrays
+scipy>=1.14,<2         # cubic B-splines, Pearson correlation, statistical tests
+scikit-learn>=1.5,<2   # linear SVM, group cross-validation, metrics
+matplotlib>=3.9,<4     # result figures
+PyYAML>=6.0,<7         # configuration file
+pytest>=8,<10          # tests
+
+# The webcam packages are left out on purpose: gazetimation and current MediaPipe
+# releases are incompatible as published. See docs/roadmap.md, milestone M5.

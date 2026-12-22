@@ -1,0 +1,81 @@
+# Central configuration.
+#
+# Where a value comes from (see docs/paper_analysis.md):
+#   [E] excerpt of the reference paper    [K] Kosch et al. 2018
+#   [D] derived from those facts          [X] engineering choice of this project
+#
+# null = the detail has not been found yet. The code raises UnresolvedParameterError
+# when it needs a null value, so a guess can never slip into a result.
+# When you fill one in, add its source or mark it "ASSUMPTION".
+
+paths:
+  raw_data: data/raw
+  processed_data: data/processed
+  results: results
+
+random_seed: 42                       # [X]
+
+dataset:
+  sampling_rate_hz: 250               # [K]
+  screen_size_px: [1680, 1050]        # [K]
+  excluded_participants: [11, 17]     # [E] calibration problems
+  corrupted_participant: null         # third excluded participant, ID not found
+  expected_trials: 357                # [E] 17 participants x 21 trials
+  samples_per_trial: 6000             # [E]
+
+preprocessing:
+  discard_onset_s: null               # Kosch et al. drop 2.0 s; not confirmed for this paper
+  normalization: null
+  length_alignment: null              # how trials reach samples_per_trial
+  moving_average_window_s: 1.0        # [E] 250 samples at 250 Hz
+  moving_average_stride: 1            # [E] in samples
+
+kosch:
+  svm_kernel: linear                  # [E]
+  svm_c: null
+  standardize: null
+
+kalman:
+  state_model: null
+  process_noise: null
+  measurement_noise: null
+  reference: null                     # "prediction" or "corrected"
+  smooth_distance: null
+  statistics: [mean, std, iqr]        # [E] the paper says "including", so maybe incomplete
+  svm_kernel: linear                  # [E]
+  svm_c: null
+  standardize: null
+
+bspline:
+  degree: 3                           # [E]
+  segment_s: null
+  n_interior_knots: null
+  smoothing_factor: null
+  threshold: null                     # fixed threshold of the non-adaptive model
+  trial_aggregation: null             # segment decisions -> trial decision
+  adaptive:
+    thresholds:                       # [E] heuristic values
+      circular: 0.0203
+      sinusoidal: 0.0252
+      rectangular: 0.0272
+    correlation_ranges: null          # Pearson r -> threshold
+
+evaluation:
+  cross_validation: leave_one_participant_out   # [E]
+  primary_metric: mcc                 # [E]
+  share_baseline_across_speeds: null
+  metric_aggregation: null            # "pooled" or "fold_mean"
+  significance_test: null
+
+webcam:
+  device_index: 0                     # [X]
+  frame_size_px: [640, 480]           # [X]
+  target_fps: 30                      # [E]
+  calibration: null
+
+realtime:
+  estimator: null                     # kalman, bspline or bspline_adaptive
+  gaze_smoothing: null
+  window_s: null
+  step_s: null
+  vote_length: null                   # number of decisions in the majority vote

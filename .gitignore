@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+.venv/
+
+# macOS / editors
+.DS_Store
+.vscode/
+.idea/
+
+# Datasets and outputs stay local. The leading slash matters: without it, src/data/ would match too.
+/data/raw/*
+/data/processed/*
+/results/*
+!/data/raw/.gitkeep
+!/data/processed/.gitkeep
+!/results/.gitkeep
