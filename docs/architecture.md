@@ -19,7 +19,7 @@ flowchart LR
 
   subgraph live [Webcam application]
     CAM[webcam] --> GAZE[gaze_estimation] --> CAL[calibration]
-    CAL --> MON[WorkloadMonitor<br/>window and majority vote] --> VIEW[dashboard]
+    CAL --> MON[WorkloadMonitor<br/>window, majority vote,<br/>green, red or gray] --> VIEW[dashboard]
   end
 
   EXP <--> KOSCH & KF & BS & ABS
@@ -33,9 +33,9 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  G[Gaze] --> D1[Distance to target] --> MA[Moving average, 1 s] --> S1[Linear SVM]
-  T[Target] --> D1
-  G --> K[Kalman filter] --> D2[Distance to prediction] --> ST[Mean, std, IQR] --> S2[Linear SVM]
+  G[Gaze] --> N[Min-max scaling by target] --> D1[Distance to target] --> MA[Moving average, 1 s] --> S1[Linear SVM]
+  T[Target] --> N
+  G --> K[Kalman filter] --> D2[Distance to prediction] --> ST[Mean, std, IQR] --> S2[SVM, trained with SMOTE]
   G --> B[Cubic B-spline per axis] --> D3[Mean deviation] --> F[Fixed threshold]
   B --> C[Correlation of x and y] --> A[Adaptive threshold]
   D3 --> A
@@ -51,18 +51,18 @@ flowchart LR
 | `src/data/preprocessing.py` | Onset removal, lost samples, normalization, length alignment |
 | `src/features/gaze_features.py` | Distance signal, moving average, statistics |
 | `src/features/trajectory_features.py` | Segmentation, correlation between axes |
-| `src/models/classifier.py` | `WorkloadEstimator` interface, linear SVM, threshold decisions |
+| `src/models/classifier.py` | `WorkloadEstimator` interface, SVM, threshold decisions |
 | `src/models/kosch_baseline.py` | Kosch model |
 | `src/models/kalman_filter.py` | Kalman filter and the model built on it |
 | `src/models/bspline.py` | Spline fit, fixed-threshold and adaptive models |
 | `src/models/__init__.py` | Model registry used by the command line |
 | `src/evaluation/cross_validation.py` | Splits by participant |
 | `src/evaluation/metrics.py` | Metrics and the majority baseline |
-| `src/evaluation/experiments.py` | Runs models through cross-validation, compares them, saves results |
+| `src/evaluation/experiments.py` | Runs both of the paper's protocols, compares models, saves results |
 | `src/eye_tracking/webcam.py` | Camera access |
 | `src/eye_tracking/gaze_estimation.py` | Frame to gaze point, in camera pixels |
 | `src/eye_tracking/calibration.py` | Camera pixels to screen coordinates |
-| `src/realtime.py` | Sliding window and majority vote |
+| `src/realtime.py` | Smoothing, sliding window, majority vote, indicator state |
 | `src/visualization/dashboard.py` | Result figures and live overlay |
 | `src/main.py` | Command line entry point |
 
@@ -88,15 +88,16 @@ flowchart LR
 | Added `results/` | Generated output stays apart from input data and out of git |
 | Added `pytest.ini` | Lets tests import `src` without installing the project |
 | `kalman_filter.py` and `bspline.py` hold signal processing *and* the model on top | Each paper method can be read in one file |
-| No module for federated learning | It is a proposed architecture without results found. It can later wrap `WorkloadEstimator` |
+| No module for federated learning | The paper reports no experiment for it. It can later wrap `WorkloadEstimator` |
 
 ## Dependencies
 
 | Package | Used for | Why this one |
 |---|---|---|
 | numpy | Arrays | Base of everything else |
-| scipy | B-splines, Pearson correlation, statistical tests | Tested implementations of what the paper needs |
+| scipy | B-splines, Pearson correlation, ANOVA, Tukey HSD | Tested implementations of what the paper uses |
 | scikit-learn | Linear SVM, group splits, metrics | Kosch et al. used it too |
+| imbalanced-learn | SMOTE | The Kalman model needs it, and its pipeline keeps SMOTE inside the training folds |
 | matplotlib | Figures | Enough for static result plots |
 | PyYAML | Configuration | YAML allows comments, needed to record sources |
 | pytest | Tests | Standard |

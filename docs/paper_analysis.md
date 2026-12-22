@@ -2,186 +2,186 @@
 
 **Reference paper.** Dell'Acqua, Garofalo, La Rosa, Villari. *Your Eyes Under Pressure: Real-Time
 Estimation of Cognitive Load with Smooth Pursuit Tracking.* Big Data and Cognitive Computing 9(11), 288,
-2025. [doi:10.3390/bdcc9110288](https://doi.org/10.3390/bdcc9110288) (CC BY 4.0)
+2025. [doi:10.3390/bdcc9110288](https://doi.org/10.3390/bdcc9110288) (CC BY 4.0). Its correction notice
+only concerns the funding statement.
 
 **Source of the dataset and baseline.** Kosch, Hassib, Woźniak, Buschek, Alt. *Your Eyes Tell: Leveraging
 Smooth Pursuit for Assessing Cognitive Workload.* CHI 2018.
 [doi:10.1145/3173574.3174010](https://doi.org/10.1145/3173574.3174010)
 
-## 0. How reliable is this document?
+Every claim below carries its source:
 
-**The full text of the reference paper has not been read yet.** MDPI refused automated access while this
-was written. The analysis rests on the published abstract, on passages of the article returned by a web
-search index, and on the full text of Kosch et al. Every claim carries a tag:
-
-| Tag | Source | Confidence |
-|---|---|---|
-| **[A]** | Abstract of the reference paper (Crossref) | High |
-| **[E]** | Excerpt of the reference paper seen through a search index, without its surrounding text | Medium: check against the PDF |
-| **[K]** | Kosch et al. 2018, full text read | High, but it describes the *original* study |
-| **[D]** | Derived here from the facts above | An inference, not a claim of either paper |
-| **[?]** | Not found | Must be resolved, never guessed |
-
-Checking every [E] and [?] against the PDF is the first Phase 2 task ([roadmap](roadmap.md), M0).
+| Tag | Meaning |
+|---|---|
+| **[P]** | Stated in the reference paper, sections 2 to 5 read in full; figures not examined |
+| **[K]** | Stated in Kosch et al. 2018, read in full |
+| **[D]** | Derived here. An inference, not a claim of either paper |
+| **[?]** | Not stated. Must be decided and marked as an assumption |
 
 ## 1. What belongs to which category
 
-| Component | Category | Tag |
-|---|---|---|
-| Kosch model: gaze-to-target distance, moving average, linear SVM | Implemented and evaluated | [E] |
-| Kalman filter (KF) model: gaze-to-prediction distance, statistics, SVM | Implemented and evaluated | [A][E] |
-| B-spline approximation: spline deviation, threshold | Implemented and evaluated | [A][E] |
-| B-spline with adaptive thresholding: threshold chosen from the axis correlation | Implemented and evaluated | [E] |
-| Leave-one-group-out cross-validation by participant | Evaluation | [E] |
-| Webcam gaze through the `gazetimation` library, 30 Hz | Real-time application only | [E] |
-| Temporal smoothing and majority vote over sliding windows | Real-time application only | [E] |
-| Federated learning (Flower, FedAvg, optional FedPer layers, TLS, differential privacy) | Proposed architecture; no experimental result found | [A][E] |
-
-No excerpt reports an accuracy measured with the webcam. Until the PDF shows otherwise, the webcam
-application counts as a demonstration, not a validated result.
+| Component | Category |
+|---|---|
+| Kosch model: distance to the target, moving average, linear SVM | Implemented and evaluated [P] |
+| Kalman filter (KF) model: distance to the prediction, statistics, SMOTE, SVM | Implemented and evaluated [P] |
+| B-spline approximation: spline deviation, fixed threshold | Implemented and evaluated [P] |
+| Adaptive thresholding: threshold chosen from the axis correlation | Implemented and evaluated [P] |
+| Webcam gaze with `gazetimation`, 30 Hz, smoothing, majority vote, color indicator | Real-time application only. Example trajectories, **no accuracy reported** [P] |
+| Federated learning with Flower, FedAvg, optional FedPer layers, TLS, differential privacy | Described as implemented, **no experiment reported** [P] |
+| Extended Kalman filter | Background only; the model is described as a KF [P] |
+| EEG, GSR and HRV signals, transformers, mobile federated deployment, field studies | Future work [P] |
 
 ## 2. Dataset
 
-| Property | Value | Tag |
+| Property | Value | Source |
 |---|---|---|
-| Participants recorded | 20 (9 female, 11 male, aged 22 to 34) | [K][E] |
-| Excluded by Kosch et al. | 2, IDs not given | [K] |
-| Excluded by the reference paper | 3: one with corrupted files (ID **[?]**), candidates 11 and 17 for calibration problems | [E] |
-| Design | 3 trajectories (rectangular, circular, sinusoidal) x 2 speeds x 4 levels (no task, 1-, 2-, 3-back) | [K] |
-| Trials per participant | 21: per trajectory, one 30 s baseline plus 6 n-back trials | [K] |
-| Instances used | 357, which equals 17 participants x 21 trials | [E][D] |
-| Values per instance | 6000, i.e. 24 s at 250 Hz | [E][D] |
-| Eye tracker | SMI RED250, 250 Hz, no filter applied | [K] |
-| Screen | 22 inch, 1680 x 1050 px, viewed from about 50 cm | [K] |
-| Binary label | Low = no secondary task; high = 1-, 2- or 3-back | [K][E] |
+| Participants recorded | 20 (9 female, 11 male, aged 22 to 34) | [P][K] |
+| Excluded | 9 (corrupted files), 11 and 17 (poor calibration, found by visual inspection) | [P] |
+| Design | 3 trajectories x (one 0-back trial, slow only + 3 n-back levels x 2 speeds) = 21 trials | [P][K] |
+| Speeds | 450 and 650 px/s | [P][K] |
+| Instances | 357 = 17 participants x 21 trials: 51 low, 306 high | [P], split [D] |
+| Trial length | 26 s | [P]; Kosch et al. say 25 to 30 s |
+| Values per instance | 6000 = 24 s at 250 Hz | [P][D] |
+| Eye tracker | SMI RED250, 250 Hz, unfiltered | [P][K] |
+| Screen | 1680 x 1050 px, viewed from about 50 cm | [K] |
+| Label | Low = 0-back; high = 1-, 2- or 3-back | [P][K] |
 
-**Availability problem.** The paper points to `github.com/tkosch/your-eyes-tell`. On 2026-12-22 that
-repository returned 404, and so did the dataset page on the first author's website. File format, column
-names, units and licence are therefore all **[?]**.
+**Availability problem.** The paper cites `github.com/tkosch/your-eyes-tell`, accessed on 5 September 2025.
+On 2026-12-22 that address returned 404. File format, column names, units and licence are unknown. The
+paper links no code of its own.
 
 ## 3. Processing stages
 
-### 3.1 Shared preprocessing
+### 3.1 Kosch model (needs the target)
 
-| Stage | Input | Output | Tag |
+| Stage | Input | Output | Source |
 |---|---|---|---|
-| Exclude participants | 20 participants | 17 participants, 357 trials | [E] |
-| Discard trial onset | Raw trial | Trial without its first 2 s | [K]; whether the reference paper repeats it is [?] |
-| Treat blinks and lost samples | Trial with gaps | Trial without gaps | [?] |
-| Normalize coordinates | Gaze and target in px | Normalized gaze and target | [K][E]; formula [?] |
+| Discard the first 2 s | 26 s trial | 24 s, 6000 samples | [K]; fits 26 s and 6000 samples [D] |
+| Min-max normalization per axis, with parameters taken from the target and applied to both | Gaze and target in px, (n, 2) each | Normalized gaze and target | [P] |
+| Euclidean distance, gaze to target | Two (n, 2) arrays | (n,) | [P] |
+| Moving average, 250 samples (1 s), stride 1 | (n,) | 6000 values | [P]; edge handling [?] |
+| Linear SVM | 6000 values | Low or high | [P] |
 
-### 3.2 Kosch model (needs the target trajectory)
+### 3.2 Kalman filter model (no target)
 
-| Stage | Input | Output | Tag |
+| Stage | Input | Output | Source |
 |---|---|---|---|
-| Euclidean distance, gaze to target | Two (n, 2) arrays | Distance signal (n,) | [K][E] |
-| Moving average, 250 samples = 1 s, stride 1 | (n,) | Smoothed signal, 6000 values | [K][E] |
-| Linear SVM, leave-one-group-out | 357 x 6000 | Low or high | [K][E] |
+| Kalman filter | Gaze (n, 2) | Predicted gaze (n, 2) | [P]; motion model and noise [?] |
+| Euclidean distance, measured gaze to predicted state | Two (n, 2) arrays | (n,) | [P] |
+| Statistics "including" mean, standard deviation, interquartile range | (n,) | Feature vector | [P]; the list may be longer |
+| SMOTE on the training data | Training features | Balanced training features | [P] |
+| A new SVM | Feature vector | Low or high | [P]; kernel [?] |
 
-### 3.3 Kalman filter model (no target needed)
+### 3.3 B-spline model (no target)
 
-| Stage | Input | Output | Tag |
+| Stage | Input | Output | Source |
 |---|---|---|---|
-| Kalman filter as a virtual reference path | Gaze (n, 2) | Predicted gaze (n, 2) | [E] |
-| Euclidean distance, gaze to prediction | Two (n, 2) arrays | Distance signal (n,) | [E] |
-| Mean, standard deviation, interquartile range | (n,) | Feature vector | [E]; the text says "including", so the list may be longer |
-| New linear SVM, leave-one-group-out | Feature vectors | Low or high | [E] |
+| Split into short segments | Gaze (n, 2) | Segments | [P]; length [?] |
+| Cubic B-spline fitted to x and y separately | Segment | Fitted segment | [P]; knots and smoothing [?] |
+| Mean Euclidean deviation, actual to fitted | Segment and fit | One scalar | [P] |
+| Fixed threshold | Scalar | Low or high | [P]; value [?] |
 
-### 3.4 B-spline model (no target needed)
+### 3.4 Adaptive thresholding (extends 3.3)
 
-| Stage | Input | Output | Tag |
+| Pearson r between x and y | Described shape | Threshold |
+|---|---|---|
+| r > 0.8 | Smooth, arc-like (circular) | 0.0203 |
+| 0.6 to 0.8 | Oscillatory (sinusoidal) | 0.0252 |
+| r < 0.6 | Orthogonal or piecewise linear (rectangular) | 0.0272 |
+
+All values are [P], and the authors call them heuristic. Joining the two lists into one table is [D]: the
+paper gives thresholds per trajectory and correlation ranges per shape, and never combines them.
+
+### 3.5 Real-time application
+
+| Stage | Input | Output | Source |
 |---|---|---|---|
-| Split into short segments | Gaze (n, 2) | Segments | [E]; length [?] |
-| Fit a cubic B-spline to x and y separately | Segment | Fitted segment | [E]; knots and smoothing [?] |
-| Mean Euclidean deviation, actual to fitted | Two segments | One scalar | [E] |
-| Threshold the scalar | Scalar | Low or high | [E]; value [?] |
+| Webcam and `gazetimation` | Video | Gaze stream, 30 Hz | [P] |
+| Temporal smoothing | Gaze stream | Smoothed stream | [P]; method [?] |
+| Classification on sliding windows | Window | Low or high | [P]; window and step [?]. The text suggests the adaptive B-spline model [D] |
+| Majority vote | Recent decisions | Stable decision | [P]; vote length [?] |
+| Color indicator | Decision | Green = low, red = high, gray = uncertain or invalid | [P]; rule for gray [?] |
 
-### 3.5 Adaptive thresholding (extends 3.4)
+## 4. Evaluation in the paper
 
-| Stage | Input | Output | Tag |
-|---|---|---|---|
-| Pearson correlation between the x and y spline components | Fitted segment | r in [-1, 1] | [E] |
-| Choose the threshold from r | r | 0.0203 (circular), 0.0252 (sinusoidal) or 0.0272 (rectangular) | [E]; the mapping from r is [?] |
-| Threshold the deviation | Scalar and threshold | Low or high | [E] |
+- Leave-one-group-out by participant; metrics averaged across folds. [P]
+- Kosch model trained separately for each trajectory and speed (Table 1). [P]
+- One-way ANOVA on accuracy over **five** cross-validation folds, then Tukey HSD: Kosch above KF and
+  B-spline (p < 0.01), no significant difference from adaptive thresholding (p = 0.08). [P]
+- About 2 ms per segment for the adaptive model; hardware not stated. [P]
 
-The authors describe these thresholds as heuristic, not optimally calibrated [E].
+These are the paper's numbers, kept as reproduction targets. **This repository has produced no results.**
 
-### 3.6 Real-time application
+| Table 2: model | Accuracy | Precision | Recall | F1 | MCC |
+|---|---|---|---|---|---|
+| Kosch | 0.82 | 0.90 | 0.90 | 0.90 | 0.26 |
+| KF-based | 0.68 | 0.94 | 0.67 | 0.77 | 0.30 |
+| B-spline | 0.68 | 0.94 | 0.68 | 0.79 | 0.29 |
+| Adaptive thresholding | 0.75 | 0.94 | 0.75 | 0.83 | 0.36 |
 
-| Stage | Input | Output | Tag |
-|---|---|---|---|
-| Webcam capture and `gazetimation` | Video | Gaze stream at 30 Hz | [E] |
-| Temporal smoothing | Gaze stream | Smoothed stream | [E]; method [?] |
-| Workload classification on sliding windows | Window | Low or high | [E]; which model, window and step [?] |
-| Majority vote | Recent decisions | Stable decision | [E]; vote length [?] |
+| Table 1: Kosch model | Accuracy | Precision | Recall | F1 | MCC |
+|---|---|---|---|---|---|
+| Circular, slow | 0.74 | 0.85 | 0.75 | 0.77 | 0.44 |
+| Circular, fast | 0.84 | 0.93 | 0.86 | 0.88 | 0.61 |
+| Rectangular, slow | 0.71 | 0.88 | 0.75 | 0.77 | 0.31 |
+| Rectangular, fast | 0.90 | 0.97 | 0.90 | 0.92 | 0.76 |
+| Sinusoidal, slow | 0.76 | 0.88 | 0.82 | 0.82 | 0.41 |
+| Sinusoidal, fast | 0.97 | 0.97 | 1.00 | 0.98 | 0.88 |
 
-## 4. Results reported by the paper
+## 5. Issues found while reading
 
-These are the paper's numbers **[E]**, kept as reproduction targets. **Nothing in this repository has
-been measured yet.**
+All of these are **[D]** and should be tested in Phase 2, not taken as established.
 
-| Model | Accuracy | F1 | MCC |
-|---|---|---|---|
-| Kosch model | 0.82 | 0.90 | 0.26 |
-| KF-based | [?] | 0.77 | 0.30 |
-| B-spline approximation | 0.68 | 0.79 | 0.29 |
-| B-spline, adaptive thresholding | 0.75 | [?] | 0.36 |
-
-Also reported: about 2 ms per segment for the adaptive B-spline; accuracy differences against the Kosch
-model of p < 0.01 for the KF and B-spline models and p = 0.08 for the adaptive one. The statistical test
-used is [?]. The paper treats MCC as the more trustworthy metric because the classes are imbalanced.
-
-## 5. Threats to validity to handle in Phase 2
-
-All four are **[D]**: inferences to test once data is available, not statements from either paper.
-
-1. **Accuracy is a weak metric here.** The design gives 3 low and 18 high trials per participant, so 51
-   low and 306 high. Always answering "high" would score accuracy 0.857, F1 0.923 and MCC 0. That beats
-   the Kosch model's reported accuracy and F1. Every experiment must report this majority baseline and
-   lead with MCC.
-2. **Workload may be confounded with speed.** Kosch et al. ran the no-task baseline at the slow speed
-   only (450 px/s). A "fast" condition then has no low-workload trial of its own. If the slow baseline is
-   reused, a classifier can succeed by detecting speed. This matters most for the high per-condition
-   scores on fast trajectories.
-3. **The thresholds may be tuned on the test data.** If the three values were picked on all 357 trials,
-   the reported MCC is optimistic. Report two versions: the paper's fixed thresholds, and thresholds
-   selected inside each training fold.
-4. **"Trajectory-independent" has a limit.** The adaptive method does not need the target path, but its
-   thresholds are tied to three known shapes. Behaviour on other movements is untested.
+1. **The two tables use different protocols.** Averaging Table 1 gives MCC 0.57, not the 0.26 in Table 2.
+   All four rows of Table 2 match a single confusion matrix over 51 low and 306 high trials to within 0.01.
+   So Table 2 appears to pool all 357 trials, while Table 1 uses separate models. Both must be reproduced.
+2. **No model in Table 2 beats a constant answer on accuracy.** Always answering "high" gives accuracy
+   0.857, F1 0.923 and MCC 0. MCC above 0 shows the models do carry information, so MCC leads and the
+   majority baseline is reported everywhere.
+3. **Speed is confounded with workload in the fast conditions.** 0-back trials exist only at the slow speed
+   [P]. The low class of a "fast" condition can therefore only come from slow trials, and a classifier may
+   detect speed instead of workload. The fast conditions are the ones with the high scores in Table 1.
+4. **The correlation rule depends on segment length and sign.** On an ideal circle, 45° arcs give r > 0.8
+   only 41% of the time, because r is negative on half of the circle. With |r| it is 82%. A full circle has
+   r = 0 and would be read as rectangular. The paper does not say whether it uses |r|.
+5. **Normalization is unclear for the target-free models.** The paper normalizes with the target's range,
+   which is unknown without a target. The thresholds near 0.02 only make sense in one specific scale.
+6. **The thresholds may be tuned on the test data.** The paper does not say how they were separated from
+   evaluation. Report the published values and values chosen inside each training fold.
+7. **SMOTE must stay inside the training folds.** Applied earlier, synthetic trials would leak test data.
+8. **Five folds and leave-one-participant-out do not match.** With 17 participants there are 17 folds. The
+   five folds of the ANOVA are not explained. Its independence assumption also fails, because all models
+   are scored on the same folds.
 
 ### Webcam input is not equivalent to the eye tracker
 
 | | Dataset | Webcam |
 |---|---|---|
-| Sampling rate | 250 Hz [K] | about 30 Hz [E] |
-| Device | Infrared remote tracker, calibrated per session [K] | RGB camera with estimated landmarks |
+| Sampling rate | 250 Hz [P] | 30 Hz [P] |
+| Device | Dedicated eye tracker, calibrated per session [K] | RGB camera with estimated landmarks |
 | Coordinates | Screen | Camera image, so a mapping to the screen is needed [D] |
 
-Thresholds and SVMs fitted on the dataset cannot be assumed to transfer. Windows are therefore configured
-in **seconds**: one second is 250 samples in the dataset and about 30 from the webcam.
+The paper reports no webcam accuracy. Thresholds and SVMs fitted on the dataset cannot be assumed to
+transfer. Windows are configured in **seconds**: one second is 250 samples in the dataset and about 30 from
+the webcam.
 
 ## 6. Open questions
 
-Each item is a `null` in [`configs/config.yaml`](../configs/config.yaml), and the code refuses to use a
-`null` value.
+The paper does not answer these. Each is a `null` in [`configs/config.yaml`](../configs/config.yaml), and the
+code refuses to use a `null`. Phase 2 starts by agreeing on an assumption for each.
 
 | # | Missing detail | Config key |
 |---|---|---|
-| 1 | ID of the participant with corrupted files | `dataset.corrupted_participant` |
-| 2 | Whether the first 2 s are discarded as in Kosch et al. | `preprocessing.discard_onset_s` |
-| 3 | Normalization formula | `preprocessing.normalization` |
-| 4 | How trials reach exactly 6000 values (cut, pad, resample) | `preprocessing.length_alignment` |
-| 5 | SVM regularization and feature scaling, Kosch model | `kosch.svm_c`, `kosch.standardize` |
-| 6 | KF state model, process noise, measurement noise | `kalman.state_model`, `kalman.process_noise`, `kalman.measurement_noise` |
-| 7 | Whether the KF distance uses the prediction or the corrected state | `kalman.reference` |
-| 8 | Whether the KF distance is smoothed before the statistics | `kalman.smooth_distance` |
-| 9 | SVM regularization and feature scaling, KF model | `kalman.svm_c`, `kalman.standardize` |
-| 10 | Segment length, knots, smoothing factor | `bspline.segment_s`, `bspline.n_interior_knots`, `bspline.smoothing_factor` |
-| 11 | Fixed threshold of the plain B-spline model | `bspline.threshold` |
-| 12 | Correlation ranges that select each threshold | `bspline.adaptive.correlation_ranges` |
-| 13 | How segment decisions become one trial decision | `bspline.trial_aggregation` |
-| 14 | Whether the slow baseline is reused in fast conditions | `evaluation.share_baseline_across_speeds` |
-| 15 | Metric averaging (pooled or mean of folds) and statistical test | `evaluation.metric_aggregation`, `evaluation.significance_test` |
-| 16 | Model, window, step, smoothing and vote length of the application | `realtime.*` |
-| 17 | Whether and how the application calibrates gaze to the screen | `webcam.calibration` |
-| 18 | Treatment of blinks and lost samples | `preprocessing.missing_samples` |
+| 1 | Treatment of blinks and lost samples | `preprocessing.missing_samples` |
+| 2 | How trials reach exactly 6000 values, including the edges of the moving average | `preprocessing.length_alignment` |
+| 3 | SVM regularization and feature scaling, Kosch model | `kosch.svm_c`, `kosch.standardize` |
+| 4 | Normalization without a target | `kalman.normalization`, `bspline.normalization` |
+| 5 | KF motion model, process noise, measurement noise | `kalman.state_model`, `kalman.process_noise`, `kalman.measurement_noise` |
+| 6 | Whether the KF distance is smoothed before the statistics | `kalman.smooth_distance` |
+| 7 | SMOTE neighbours | `kalman.smote_neighbors` |
+| 8 | SVM kernel, regularization and feature scaling, KF model | `kalman.svm_kernel`, `kalman.svm_c`, `kalman.standardize` |
+| 9 | Segment length, knots, smoothing factor | `bspline.segment_s`, `bspline.n_interior_knots`, `bspline.smoothing_factor` |
+| 10 | Fixed threshold of the plain B-spline model | `bspline.threshold` |
+| 11 | How segment decisions become one trial decision | `bspline.trial_aggregation` |
+| 12 | Whether r or its absolute value selects the threshold | `bspline.adaptive.absolute_correlation` |
+| 13 | Calibration, smoothing, window, step, vote length and the rule for "uncertain" | `webcam.calibration`, `realtime.*` |
