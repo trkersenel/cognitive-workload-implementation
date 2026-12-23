@@ -5,15 +5,15 @@ of Phase 2A on the result about once per second. It follows the paper's descript
 laptop webcam at 30 Hz, temporal smoothing, classification on sliding windows, a majority vote, and a green,
 red or gray indicator.
 
-**It runs with a real camera, but useful gaze from a real person has not been shown yet.** In both
-[recordings](#recordings-with-a-person) the gaze was too inaccurate for any workload estimate. The defaults
-follow the paper where it says what it did, even where an alternative worked better. Every number below says how
-it was obtained.
+**It runs with a real camera, and in the last of three [sessions with a person](#sessions-with-a-person) the gaze
+followed the target**, well horizontally and weakly vertically. Whether the workload estimate is right is unknown,
+because no session has a true label yet. The defaults follow the paper where it says what it did, even where an
+alternative worked better. Every number below says how it was obtained.
 
 - [Run it](#run-it)
 - [How it works](#how-it-works)
 - [Which models can be used](#which-models-can-be-used)
-- [Recordings with a person](#recordings-with-a-person)
+- [Sessions with a person](#sessions-with-a-person)
 - [Performance](#performance)
 - [Deviations from the paper](#deviations-from-the-paper)
 - [Limitations](#limitations)
@@ -102,10 +102,11 @@ workload are computed, it only decides which gaze is used.
    turned by more than 5 degrees counts as lost. After half a second the indicator turns gray, and the outline and
    the way back are shown. Estimates return when the 8 s window is free of the movement.
 
-The limits are assumptions (`calibration.head_limits`). In the second recording 98% of the calibration was within
-them. They stop large movements but **do not make the gaze accurate**: with the calibration of that recording, a
-shift of 10 mm to the side moves the point of `gazetimation` by about 50 mm on the screen, and 10 mm up or down by
-about 145 mm. Millimetres are approximate, because the field of view of the camera is assumed.
+The limits are assumptions (`calibration.head_limits`). In the second session with a person 98% of the calibration
+was within them, in the third the whole trial. They stop large movements but **do not make the gaze accurate**: with
+the calibrations of these sessions, a shift of 10 mm to the side moves the point of `gazetimation` by about 50 mm on
+the screen, and 10 mm up or down by 90 to 145 mm. Millimetres are approximate, because the field of view of the
+camera is assumed.
 
 **Calibration.** The user looks at 9 points. An affine or quadratic mapping is chosen by leaving out one point
 at a time. Four *other* points then measure the error, in millimetres and degrees, and the noise. The result
@@ -119,13 +120,14 @@ image and interpolated at the time of each gaze sample. It is never extrapolated
 stood still for more than 0.1 s.
 
 **Windows.** 8 s long, moved by 1 s. Blinks are interpolated. The indicator turns gray if the camera or the
-eyes are lost for more than 0.5 s, if the head moved, if fewer than 80% of a window are valid, if the features lie outside the range of the training
-data, or if the votes are tied.
+eyes are lost for more than 0.5 s, if the head moved, if fewer than 80% of a window are valid, if the features lie
+outside the range of the training data, or if the votes are tied.
 
 **Recording.** Each session has a folder with `session.json` (settings, calibration, models), `samples.csv`,
 `stimulus.csv`, `trials.csv` and `predictions.csv`. Each sample also holds the head pose, the position of the iris
-and the arrow of `gazetimation`, so the gaze calculations can be compared later on the same recording. A replay of a simulated session gave the same decision and
-score for all of its 196 decisions.
+and the arrow of `gazetimation`, so the gaze calculations can be compared later on the same recording. A replay gave
+the same decisions and scores, for all 196 decisions of a simulated session and all 68 of the third session with a
+person.
 
 ## Which models can be used
 
@@ -162,9 +164,9 @@ For comparison, whole slow trials at 250 Hz give 0.30 (Kalman), 0.10 (B-spline),
 trained at 5% calls 34% of the low workload windows high at 5% noise, and 50% at 6.25%. For this reason the levels are
 close together, and noise more than 10% above the highest level is refused.
 
-## Recordings with a person
+## Sessions with a person
 
-One person, two sessions with one circular trial each, built-in camera of a MacBook Air M1.
+One person, three sessions with one circular trial each, built-in camera of a MacBook Air M1.
 
 **First session**, with `gazetimation_arrow`:
 
@@ -203,8 +205,41 @@ cases the old calculation was slightly better.
 
 The point of `gazetimation` was reconstructed from the recorded values. After calibration the head came about 7 cm
 closer to the screen, and later moved back and forth. **None of the three is accurate enough**, and the default
-suffers most from such movements. The application now checks the head position, which it did not do then. The calibration error does not show this, because the head was still at that time.
-The workload estimates of this session, "high" in all 17 windows of the Kalman model, are therefore meaningless.
+suffers most from such movements. The calibration error does not show this, because the head was still at that time.
+The workload estimates of this session, "high" in all 17 windows of the Kalman model, are therefore meaningless. The
+application now checks the head position, which it did not do then.
+
+**Third session**, with `gazetimation` and the outline for the head:
+
+| Measurement | Result |
+|---|---|
+| Head in place | 100% of the trial |
+| Calibration error | 16 mm (1.7 degrees) |
+| Gaze to target | 47 mm, median (20 mm horizontally, 37 mm vertically) |
+| Share of the target's movement that the gaze follows | 87% horizontally, 29% vertically |
+
+**This is the first session that is clearly better than not following the target at all.** Someone who only looks at
+the middle of the circle would be 85 mm away from it. In the second session the same calculation gave 193 mm.
+
+**The vertical direction is weak.** The head moved up and down by about 8 mm, which is within the limits. In the
+camera image, this moves the point of `gazetimation` more than the eyes do (standard deviation 5.2 against 3.3
+pixels). The two alternatives depend less on the head position and follow more of the vertical movement:
+
+| Calculation | Calibration error | Gaze to target, median | Followed horizontally | Followed vertically |
+|---|---|---|---|---|
+| `gazetimation` (default, as in the paper) | 16 mm | 47 mm | 87% | 29% |
+| `gazetimation_arrow` | 30 mm, above the limit | 43 mm | 91% | 72% |
+| `head_compensated` | 15 mm | 40 mm | 85% | 53% |
+
+**The workload estimate was "low" in all 17 windows, which proves little:**
+
+- No secondary task was stated, so there is no true label to compare with.
+- Vertical movements that are measured too small push the Kalman model towards "low". The same reduction, applied to
+  the dataset with 1% noise and held-out people, lowers the share of high workload windows it recognizes from 49% to
+  25%. Of the 51 circular trials with high workload, 35% then look like this session, with "low" in every window. Of
+  the 17 with low workload, 88% do.
+- The answer is not robust. Enlarging the vertical direction to its full size afterwards also enlarges its noise. With
+  the model for that noise, 8 of the 17 windows become "high".
 
 `gazetimation` is still the default, because this project reproduces the paper. The paper reports no webcam
 accuracy, so its result cannot be compared with these numbers.
@@ -229,8 +264,8 @@ gaze numbers were simulated, since a still portrait cannot follow a target.
   main thread, 18 ms per image, and keeps the display slightly below 60 Hz. Opening the window took 0.3 s once.
 - **A decision describes the past.** It covers the last 8 s, and the majority of five votes needs about 3 s more to
   change. This delay is far longer than the computing time.
-- **With the real camera** the figures were the same: 30.0 frames per second, 58 images per second, 30 ms from
-  frame to prediction, 113% of one core, 359 MB.
+- **With the real camera** the figures were similar. Third session with a person: 30.0 frames per second, none dropped,
+  56 images per second, 32 ms from frame to prediction, 114% of one core, 326 MB.
 - **Not measured:** the camera's own delay, long sessions.
 
 ## Deviations from the paper
@@ -260,6 +295,8 @@ With the library's own fit, the port returns the same numbers as the original co
 - Noise is measured while looking at fixed points, before the trial. If it grows later, the result drifts
   towards "high".
 - **Head movements after calibration shift the gaze**, even those too small for the warning.
+- **Vertical gaze is weak.** In the best session with a person, the default calculation followed only 29% of the
+  vertical movement. This pushes the estimate towards "low".
 - The Kalman model scales gaze with the range of the target, as in the paper. It needs to know the target.
 - `confidence` is how far the eyes are open, from 0 to 1, because neither MediaPipe nor `gazetimation` reports a
   confidence per frame. It is not a probability.

@@ -12,11 +12,11 @@
 
 [Results](results.md) explains the differences and the cues in the dataset that inflate the scores.
 
-## Phase 2B: webcam application (implemented)
+## Phase 2B: webcam application (done)
 
 | Milestone | Result |
 |---|---|
-| M5. Webcam gaze | Runs at 30 frames per second with a real camera. With a person, the gaze was too inaccurate for any estimate in two sessions, mainly because the head moved. The paper's `gazetimation` is the default, two alternatives can be chosen |
+| M5. Webcam gaze | Runs at 30 frames per second with a real camera. With a person who keeps the head in place, the gaze is 47 mm away from the target (median) and follows 87% of its horizontal, but only 29% of its vertical movement. The paper's `gazetimation` is the default, two alternatives can be chosen |
 | M6. Real-time application | 30 frames per second, 0.8 ms per decision. Going from whole trials at 250 Hz to 8 s windows at 30 Hz lowers the Kalman model's MCC from 0.30 to 0.27, and simulated webcam noise of 2% to 0.23 |
 
 [Webcam application](webcam.md) has the details. `gazetimation` was ported instead of installed, because it does
@@ -24,7 +24,7 @@ not run with current packages.
 
 ## Open
 
-- Repeat `realtime` with a person, using the new outline for the head, and compare the gaze calculations again.
+- Optional: repeat `realtime` with the chin on a support, to see whether the vertical gaze improves.
 - Ask the authors about segment length, trial decision and the origin of the thresholds
   ([list](results.md#still-unresolved)).
 - Record sessions with a real secondary task (`--n-back`). Only labelled webcam data can show whether the models
