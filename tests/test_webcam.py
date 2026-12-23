@@ -7,6 +7,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+import src.eye_tracking.gaze_estimation as gaze_estimation
 from src.config import PROJECT_ROOT
 from src.contracts import CoordinateSpace, FaceMeasurement, GazeSample
 from src.eye_tracking.cameras import CameraInfo, list_cameras, select_camera
@@ -16,6 +17,7 @@ from src.eye_tracking.gaze_estimation import (
     EYE_RADIUS,
     MEDIAPIPE_FIELD_OF_VIEW,
     FaceLandmarkGazeEstimator,
+    GazeModel,
     PoseFit,
     eye_openness,
     gazetimation_arrows,
@@ -363,6 +365,26 @@ def test_ignoring_the_head_would_miss_the_target():
 def test_extreme_eye_positions_stay_finite():
     face = FaceMeasurement(80, 80, 0, 0, 0, 500, 30, 30, 0, 0)
     assert np.isfinite(head_compensated_gaze(face)).all()
+
+
+def test_each_gaze_model_returns_its_own_value(monkeypatch):
+    pupils, gaze = np.array([[600.0, 300], [680, 300]]), np.array([[610.0, 340], [700, 350]])
+    monkeypatch.setattr(gaze_estimation, "gazetimation_arrows", lambda *_: (pupils, gaze))
+    face = FaceMeasurement(0, 0, 0, 0, 0, 600, 0, 0, 15, 45)
+    monkeypatch.setattr(gaze_estimation, "measure_face", lambda *_: face)
+    monkeypatch.setattr(gaze_estimation, "eye_openness", lambda _: 1.0)
+    results = {}
+    for model in GazeModel:
+        estimator = FaceLandmarkGazeEstimator.__new__(FaceLandmarkGazeEstimator)
+        estimator.min_openness, estimator.pose_fit = 0.5, PoseFit.LEAST_SQUARES
+        estimator.gaze_model = model
+        estimator._find_face = lambda _: (np.zeros((478, 2)), np.eye(4))
+        sample = estimator.estimate(Frame(0, 1.0, np.zeros((720, 1280, 3), np.uint8)))
+        assert sample.valid and sample.space is model.space
+        results[model] = (sample.x, sample.y)
+    assert results[GazeModel.GAZETIMATION] == (655, 345)
+    assert results[GazeModel.ARROW] == (15, 45)
+    assert results[GazeModel.HEAD_COMPENSATED] == (pytest.approx(0), pytest.approx(0))
 
 
 def test_library_fit_can_fail_where_least_squares_does_not():

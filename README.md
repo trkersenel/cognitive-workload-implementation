@@ -6,8 +6,8 @@ A Python reproduction of the methods in
 movement less smooth. The paper classifies workload as low or high from that deviation.
 
 > **Status:** The offline reproduction (Phase 2A) and the webcam application (Phase 2B) are implemented. The
-> webcam application runs in real time, but its gaze was too inaccurate in the first test with a person. A
-> correction for head movements has been added and still has to be tested.
+> webcam application runs in real time, but its gaze was too inaccurate in two tests with a person,
+> mainly because the head moved after calibration.
 
 ## Results
 
@@ -94,8 +94,8 @@ python3.13 -m src.main realtime              # calibration and one trial
 Add `--simulate` to try it without a camera. Sessions are saved as CSV files with gaze coordinates. Video is
 never recorded unless the configuration asks for it.
 
-**The estimate is weak.** Under simulated webcam conditions the best model, Kalman, reaches MCC 0.25 and
-recognizes 44% of the high workload windows. Green does not mean that workload is low. The Kosch model does
+**The estimate is weak.** Under simulated webcam conditions the best model, Kalman, reaches MCC 0.23 and
+recognizes 51% of the high workload windows. Green does not mean that workload is low. The other models do
 not work under these conditions, and the application says so instead of showing a result.
 
 [Usage, performance, deviations from the paper and limitations](docs/webcam.md)

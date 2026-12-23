@@ -12,11 +12,12 @@ Deviations from the library:
 * ``PoseFit.LEAST_SQUARES``: the library fits its face model with RANSAC and a tolerance of 3 mm. Faces
   that differ more from the model, or are turned, give no result at all. Least squares uses all six
   points and always gives one.
-* The library returns a gaze point in the camera image, which moves with the head. This module uses the
-  arrow from the pupil to that point, which the library also provides.
-* ``GazeModel.HEAD_COMPENSATED`` (the default) replaces the library's gaze calculation. In the first
-  recording with a person, the arrow changed as much with the head as with the eyes. See
-  ``head_compensated_gaze``. ``GazeModel.GAZETIMATION`` restores the library's.
+
+``GazeModel.GAZETIMATION`` is the library's gaze point in the camera image, which also moves with the
+head. Two alternatives exist for comparison:
+
+* ``GazeModel.ARROW``: the same point relative to the pupil.
+* ``GazeModel.HEAD_COMPENSATED``: a calculation of its own, see ``head_compensated_gaze``.
 
 The result is an approximation from an RGB image and not equivalent to the 250 Hz infrared eye tracker
 behind the dataset.
@@ -69,13 +70,14 @@ MEDIAPIPE_FIELD_OF_VIEW = 63.0
 class GazeModel(str, Enum):
     """How gaze is computed from the landmarks."""
 
-    GAZETIMATION = "gazetimation"
+    GAZETIMATION = "gazetimation"  # the library's gaze point, as the paper uses it
+    ARROW = "gazetimation_arrow"  # the same point relative to the pupil
     HEAD_COMPENSATED = "head_compensated"
 
     @property
     def space(self) -> CoordinateSpace:
         """Coordinate space of the result."""
-        if self is GazeModel.GAZETIMATION:
+        if self is not GazeModel.HEAD_COMPENSATED:
             return CoordinateSpace.CAMERA_PX
         return CoordinateSpace.CAMERA_MM
 
@@ -246,7 +248,7 @@ class FaceLandmarkGazeEstimator:
         model_path: Path,
         min_openness: float,
         pose_fit: PoseFit = PoseFit.LEAST_SQUARES,
-        gaze_model: GazeModel = GazeModel.HEAD_COMPENSATED,
+        gaze_model: GazeModel = GazeModel.GAZETIMATION,
     ) -> None:
         if not model_path.is_file():
             raise FileNotFoundError(
@@ -286,11 +288,14 @@ class FaceLandmarkGazeEstimator:
         arrows = gazetimation_arrows(self.landmarks_px, width, height, self.pose_fit)
         if arrows is None:
             # Only possible with PoseFit.LIBRARY. The other calculation does not need the arrow.
-            arrow = np.full(2, np.nan)
+            arrow = point = np.full(2, np.nan)
         else:
             arrow = (arrows[1] - arrows[0]).mean(axis=0)
+            point = arrows[1].mean(axis=0)
         self.face = measure_face(self.landmarks_px, head_matrix, width, height, arrow)
         if self.gaze_model is GazeModel.GAZETIMATION:
+            x, y = point
+        elif self.gaze_model is GazeModel.ARROW:
             x, y = arrow
         else:
             x, y = head_compensated_gaze(self.face)

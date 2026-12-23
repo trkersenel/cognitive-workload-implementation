@@ -104,8 +104,10 @@ webcam:
   face_model: models/face_landmarker.task   # filled by: python3.13 -m src.main download-face-model
   face_model_url: https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
   face_model_sha256: 64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff
-  pose_fit: least_squares             # [X] or: library, which gives no result for many faces
-  gaze_model: head_compensated        # [X] or: gazetimation, whose result also moves with the head
+  pose_fit: least_squares             # [X] or: library, as in gazetimation, which found no solution in
+                                      # any frame of the test portrait
+  gaze_model: gazetimation            # [P] the library's gaze point, moves with the head. Or:
+                                      # gazetimation_arrow, head_compensated
   min_eye_openness: 0.5               # ASSUMPTION: below half of a normally open eye it is a blink
   record_video: false                 # [X] raw video is personal data. Only on explicit request
 
@@ -120,7 +122,8 @@ calibration:                          # [X] the paper describes no calibration
                                       # no workload is estimated
 
 realtime:
-  estimator: kalman                   # [X] chosen after Phase 2A. The paper suggests bspline_adaptive
+  estimator: kalman                   # [X] a model of the paper. The text suggests bspline_adaptive, but
+                                      # with the published thresholds it is at chance level here
   rate_hz: 30                         # [P]
   smoothing_frames: 8                 # [P] uses temporal smoothing. 8 is the default of gazetimation
   window_s: 8.0                       # ASSUMPTION: eight B-spline segments
@@ -131,9 +134,7 @@ realtime:
   # [X] Models are trained at each simulated gaze noise, given as a fraction of the screen width.
   # Calibration picks the closest level. Wide steps are unsafe, see docs/webcam.md.
   noise_levels: [0.0, 0.01, 0.015, 0.02, 0.025, 0.03, 0.04, 0.05]
-  model_settings:                     # [X] differences from the offline experiments
-    kalman.normalization: screen      # works without any knowledge of the target
-    bspline.threshold_source: training  # the published thresholds belong to 250 Hz data
+  model_settings: {}                  # [P] as published: target range scaling, published thresholds
   live_models: results/live_models    # filled by: python3.13 -m src.main train-live
   recordings: recordings              # sessions with gaze data, not in git
   show_feedback: true                 # [X] draw gaze and camera image during trials

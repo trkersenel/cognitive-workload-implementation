@@ -108,7 +108,8 @@ def trained(short_config):
 
 
 def test_live_settings_do_not_change_the_offline_configuration(short_config):
-    changed = live_config(short_config)
+    settings = {"kalman.normalization": "screen"}
+    changed = live_config(short_config.with_value("realtime.model_settings", settings))
     assert changed.get("kalman.normalization") == "screen"
     assert short_config.get("kalman.normalization") == "minmax_from_target"
 
