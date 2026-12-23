@@ -24,7 +24,7 @@ not run with current packages.
 
 ## Open
 
-- Repeat `realtime` with a person who keeps the head still, and compare the gaze calculations again.
+- Repeat `realtime` with a person, using the new outline for the head, and compare the gaze calculations again.
 - Ask the authors about segment length, trial decision and the origin of the thresholds
   ([list](results.md#still-unresolved)).
 - Record sessions with a real secondary task (`--n-back`). Only labelled webcam data can show whether the models

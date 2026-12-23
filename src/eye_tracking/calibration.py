@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 
 from src.contracts import UNCALIBRATED_SPACES, CoordinateSpace, FloatArray, GazeSample
+from src.eye_tracking.head_position import HeadPlace
 
 DEGREES = (1, 2)  # affine (3 coefficients per axis) and quadratic (6)
 
@@ -207,26 +208,37 @@ def save_calibration(
     path: Path,
     calibration: ScreenCalibration,
     quality: CalibrationQuality,
+    head: HeadPlace,
     context: dict[str, object],
 ) -> None:
-    """Store a calibration. ``context`` describes the setup it belongs to (camera, screen, source)."""
+    """Store a calibration.
+
+    ``head`` is the head position it was made at, ``context`` the setup it belongs to (camera, screen,
+    source).
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
-    content = {"mapping": calibration.to_dict(), "quality": asdict(quality), "context": context}
+    content = {
+        "mapping": calibration.to_dict(),
+        "quality": asdict(quality),
+        "head": asdict(head),
+        "context": context,
+    }
     path.write_text(json.dumps(content, indent=2), encoding="utf-8")
 
 
 def load_calibration(
     path: Path, context: dict[str, object]
-) -> tuple[ScreenCalibration, CalibrationQuality]:
+) -> tuple[ScreenCalibration, CalibrationQuality, HeadPlace]:
     """Read a stored calibration, and refuse one that belongs to another setup."""
     try:
         content = json.loads(path.read_text(encoding="utf-8"))
         calibration = ScreenCalibration.from_dict(content["mapping"])
         quality = CalibrationQuality(**content["quality"])
+        head = HeadPlace(**content["head"])
     except FileNotFoundError as error:
         raise CalibrationError(f"No saved calibration in {path}") from error
     except (KeyError, TypeError, ValueError) as error:
         raise CalibrationError(f"{path} is not a valid calibration file") from error
     if content.get("context") != context:
         raise CalibrationError("The saved calibration belongs to another camera, screen or source")
-    return calibration, quality
+    return calibration, quality, head

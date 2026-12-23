@@ -12,7 +12,8 @@ from typing import Any
 import numpy as np
 
 from src.contracts import FloatArray
-from src.recording import Session
+from src.eye_tracking.head_position import share_in_place
+from src.recording import Session, read_face, read_head_rule
 from src.synchronization import estimate_lag
 
 
@@ -82,6 +83,7 @@ def summarize_latency(values_ms: Sequence[float] | FloatArray) -> dict[str, floa
 
 def summarize_session(session: Session) -> dict[str, Any]:
     """Compute the performance figures of all trials of a session."""
+    head = read_head_rule(session)
     trials = []
     for trial in session.trials.itertuples():
         samples = session.samples[session.samples["trial_id"] == trial.trial_id]
@@ -98,6 +100,9 @@ def summarize_session(session: Session) -> dict[str, Any]:
                 "camera": vars(summarize_rate(times)),
                 "display": vars(summarize_rate(drawn["timestamp_s"])),
                 "tracking_available": float(samples["tracking_valid"].mean()),
+                "head_in_place": float("nan")
+                if head is None
+                else share_in_place([f for f in map(read_face, samples.itertuples()) if f], *head),
                 "median_distance_to_target_mm": float(np.nanmedian(distance)),
                 "gaze_lag_s": estimate_lag(times, gaze, target),
             }
@@ -130,6 +135,9 @@ def format_summary(summary: dict[str, Any]) -> str:
             f"  display           {display['average_hz']:.1f} images/s, "
             f"95% of intervals below {display['interval_p95_ms']:.0f} ms",
             f"  tracking          {trial['tracking_available']:.1%} of frames",
+            f"  head in place     {trial['head_in_place']:.1%} of frames"
+            if np.isfinite(trial["head_in_place"])
+            else "  head in place     not checked",
             f"  gaze to target    {trial['median_distance_to_target_mm']:.0f} mm (median)",
             f"  gaze lag          {trial['gaze_lag_s']:.2f} s, including display and camera delay",
         ]

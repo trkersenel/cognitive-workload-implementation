@@ -204,7 +204,7 @@ def test_webcam_feed_delivers_all_samples_and_then_the_camera_error():
     assert all(o.face is FakeEstimator.face for o in observations)
     with pytest.raises(CameraError, match="disconnected"):
         feed.poll()
-    assert feed.preview.shape == (135, 240, 3)
+    assert feed.preview.shape == (360, 640, 3)
     feed.close()
     assert estimator.closed
 

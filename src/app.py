@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from src.config import Config
-from src.contracts import FloatArray, GazeSample, TrajectoryType
+from src.contracts import FaceMeasurement, FloatArray, GazeSample, TrajectoryType
 from src.evaluation.live_models import LiveModel, load_live_models
 from src.eye_tracking.calibration import (
     CalibrationError,
@@ -30,6 +30,13 @@ from src.eye_tracking.calibration import (
     save_calibration,
 )
 from src.eye_tracking.feeds import GazeFeed, Observation
+from src.eye_tracking.head_position import (
+    HeadLimits,
+    HeadPlace,
+    average_place,
+    find_head_correction,
+    share_in_place,
+)
 from src.performance import ResourceMeter
 from src.realtime import Indicator, MonitorState, WorkloadMonitor
 from src.recording import CALIBRATION, VALIDATION, SessionWriter
@@ -41,6 +48,7 @@ from src.visualization.dashboard import (
     Display,
     ScreenInfo,
     TrialView,
+    draw_head_guide,
     draw_message,
     draw_target,
     draw_trial,
@@ -53,6 +61,7 @@ NO_TARGET = (float("nan"), float("nan"))
 TRAIL_SAMPLES = 45
 RECENT_SAMPLES = 90
 STALLED_AFTER_S = 1.0
+MIN_SHARE_IN_PLACE = 0.8  # of the calibration, as for the valid samples of a window
 
 
 class SessionCancelled(Exception):
@@ -102,6 +111,7 @@ class SessionRunner:
         self.screen = screen
         self.calibration: ScreenCalibration | None = None
         self.quality: CalibrationQuality | None = None
+        self.head_place: HeadPlace | None = None
         self.models: list[LiveModel] = []
         self._live_models = live_models
         self._calibration_path = calibration_path
@@ -109,6 +119,8 @@ class SessionRunner:
         self._clock = clock
         self._empty = new_canvas(display.size_px)
         self._canvas = self._empty.copy()
+        self._face: FaceMeasurement | None = None
+        self._head_limits = HeadLimits(**config.get("calibration.head_limits"))
         self._recent: deque[GazeSample] = deque(maxlen=RECENT_SAMPLES)
         writer.info.update(
             source=feed.source,
@@ -128,14 +140,15 @@ class SessionRunner:
             self._welcome()
             self._calibrate()
             for number, plan in enumerate(plans, start=1):
-                self._pause(
+                self._place_head(
+                    self.head_place,
+                    self._head_limits,
                     [
-                        f"Trial {number} of {len(plans)}",
-                        "Follow the white target with your eyes. Keep your head still.",
+                        f"Trial {number} of {len(plans)}: follow the white target with your eyes only.",
                         f"{plan.stimulus.trajectory.value}, {plan.stimulus.speed_name}, "
                         f"{plan.duration_s:.0f} seconds",
                         "SPACE: start     ESC: quit",
-                    ]
+                    ],
                 )
                 self._run_trial(str(number), plan)
         finally:
@@ -155,6 +168,8 @@ class SessionRunner:
     def _poll(self) -> list[Observation]:
         observations = self.feed.poll()
         self._recent.extend(observation.sample for observation in observations)
+        if observations:
+            self._face = observations[-1].face
         return observations
 
     def _camera_status(self) -> tuple[float, float]:
@@ -179,6 +194,21 @@ class SessionRunner:
             self._poll()
             if key in keys:
                 return key
+
+    def _place_head(self, place: HeadPlace, limits: HeadLimits, lines: Sequence[str]) -> None:
+        """Show the outline of the head until it is filled and the space bar is pressed."""
+        self.feed.look_at(lambda _: np.array([0.5, 0.5]))
+        while True:
+            if self._face is None or self._silence_s() > STALLED_AFTER_S:
+                head, correction = None, "no face found"
+            else:
+                head = average_place([self._face])
+                correction = find_head_correction(self._face, place, limits)
+            draw_head_guide(self._canvas, lines, self.feed.preview, place, head, correction)
+            key = self._show()
+            self._poll()
+            if key == KEY_SPACE and not correction:
+                return
 
     def _welcome(self) -> None:
         camera = self.feed.describe().get("camera")
@@ -208,14 +238,18 @@ class SessionRunner:
     def _calibrate(self) -> None:
         context = self._calibration_context()
         if self._reuse_calibration:
-            self.calibration, self.quality = load_calibration(self._calibration_path, context)
+            self.calibration, self.quality, self.head_place = load_calibration(
+                self._calibration_path, context
+            )
         while self.calibration is None or self.quality is None:
-            self._pause(
+            self._place_head(
+                HeadPlace(**self.config.get("calibration.head_start")),
+                HeadLimits(**self.config.get("calibration.head_start_limits")),
                 [
-                    "Calibration",
-                    "Look at each point until it disappears. Move only your eyes.",
+                    "Calibration: fill the dashed outline with your head, then sit comfortably.",
+                    "Look at each point until it disappears. Move only your eyes, not your head.",
                     "SPACE: start     ESC: quit",
-                ]
+                ],
             )
             try:
                 self._measure_calibration()
@@ -225,13 +259,16 @@ class SessionRunner:
                 continue
             if self._pause(self._describe_quality(), (KEY_SPACE, ord("r"))) == ord("r"):
                 self.calibration = None
-        save_calibration(self._calibration_path, self.calibration, self.quality, context)
+        save_calibration(
+            self._calibration_path, self.calibration, self.quality, self.head_place, context
+        )
         self.models = self._load_models()
         if self._objection():
             logger.warning("No workload estimates: %s", self._objection())
         self.writer.info["calibration"] = {
             **asdict(self.quality),
             "objection": self._objection(),
+            "head": asdict(self.head_place),
             "mapping": self.calibration.to_dict(),
         }
         self.writer.info["models"] = {
@@ -255,6 +292,7 @@ class SessionRunner:
 
     def _measure_calibration(self) -> None:
         minimum = self.config.get("calibration.min_samples")
+        self._calibration_faces: list[FaceMeasurement] = []
         points = self._show_points(self.config.get("calibration.points"), CALIBRATION)
         calibration = fit_calibration(points, minimum)
         checks = self._show_points(self.config.get("calibration.validation_points"), VALIDATION)
@@ -265,6 +303,10 @@ class SessionRunner:
             self.screen.size_mm,
             self.config.get("calibration.viewing_distance_mm"),
         )
+        place = average_place(self._calibration_faces)
+        if share_in_place(self._calibration_faces, place, self._head_limits) < MIN_SHARE_IN_PLACE:
+            raise CalibrationError("Your head moved. Please keep it still until the last point")
+        self.head_place = place
         self.calibration = calibration
 
     def _show_points(self, positions: Sequence[Sequence[float]], label: str) -> list[CalibrationPoint]:
@@ -293,6 +335,8 @@ class SessionRunner:
                     )
                     if sample.valid:
                         collected.append((sample.x, sample.y))
+                    if observation.face is not None:
+                        self._calibration_faces.append(observation.face)
             points.append(CalibrationPoint((x, y), np.array(collected).reshape(-1, 2)))
         return points
 
@@ -333,6 +377,7 @@ class SessionRunner:
             show_feedback=self.config.get("realtime.show_feedback"),
             model=main_model.name,
             evidence=_evidence(main_model),
+            head_place=self.head_place,
             # Where the target does not pass: inside the circle and the rectangle, above the wave.
             panel_at=(0.5, 0.13 if stimulus.trajectory is TrajectoryType.SINUSOIDAL else 0.5),
         )
@@ -349,6 +394,8 @@ class SessionRunner:
         state = MonitorState(view.indicator, "collecting data")
         last = started
         max_silence_s = self.config.get("realtime.max_gap_s")
+        moved_since: float | None = None
+        correction = ""
         while (now := self._clock()) - started < plan.duration_s:
             x, y = position(now)
             view.target = (float(x), float(y))
@@ -360,6 +407,12 @@ class SessionRunner:
                 # Without new samples the monitor would keep showing its last answer.
                 view.indicator, view.reason = Indicator.UNCERTAIN, "no images from the camera"
                 view.tracking, view.gaze = False, None
+            view.head = None if self._face is None else average_place([self._face])
+            if moved_since is not None and now - moved_since > max_silence_s:
+                # Shown at once. The window of the monitor reports it with its next decision.
+                view.indicator, view.head_correction = Indicator.UNCERTAIN, correction
+            else:
+                view.head_correction = ""
             draw_trial(self._canvas, view)
             self._show()
             track.add(now, *view.target)
@@ -375,8 +428,17 @@ class SessionRunner:
                 if sample.timestamp_s < started:
                     continue
                 target = track.at(sample.timestamp_s)
+                if observation.face is not None:
+                    correction = find_head_correction(
+                        observation.face, self.head_place, self._head_limits
+                    )
+                    if not correction:
+                        moved_since = None
+                    elif moved_since is None:
+                        moved_since = sample.timestamp_s
+                in_place = observation.face is None or not correction
                 if sample.timestamp_s >= started + self.config.get("preprocessing.discard_onset_s"):
-                    state = monitor.update(sample, target)
+                    state = monitor.update(sample, target, in_place)
                 output_latency = self._clock() - sample.timestamp_s
                 self.writer.write_sample(
                     trial_id,

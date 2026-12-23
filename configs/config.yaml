@@ -120,6 +120,13 @@ calibration:                          # [X] the paper describes no calibration
   viewing_distance_mm: 550            # ASSUMPTION: typical for a laptop, only used for degrees
   max_error_deg: 3.0                  # ASSUMPTION: 29 mm, a tenth of a 13 inch screen's width. Above it
                                       # no workload is estimated
+  # [X] Head position. Millimetres are approximate, because the camera's field of view is assumed.
+  head_start: {x: 0, y: 0, z: 650}    # ASSUMPTION: eyes in the middle of the image, about 55 cm away. The
+                                      # value is larger because laptop cameras see more than assumed
+  head_start_limits: {shift_mm: 40, distance_mm: 80, turn_deg: 90}   # ASSUMPTION: only a rough start
+  # ASSUMPTION: distance from the head position during calibration. A person kept these limits for 98% of
+  # a calibration. Even within them, the gaze point of gazetimation can shift by centimetres
+  head_limits: {shift_mm: 10, distance_mm: 30, turn_deg: 5}
 
 realtime:
   estimator: kalman                   # [X] a model of the paper. The text suggests bspline_adaptive, but

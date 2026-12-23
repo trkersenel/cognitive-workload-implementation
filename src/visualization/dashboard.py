@@ -13,6 +13,7 @@ from typing import Any, Protocol
 import numpy as np
 from numpy.typing import NDArray
 
+from src.eye_tracking.head_position import HeadPlace
 from src.realtime import Indicator
 
 logger = logging.getLogger(__name__)
@@ -30,7 +31,12 @@ INDICATOR_COLORS = {
     Indicator.HIGH: (60, 60, 220),
     Indicator.UNCERTAIN: (140, 140, 140),
 }
+IN_PLACE = (110, 220, 110)
+OUT_OF_PLACE = (60, 150, 255)
 PANEL_SIZE = (620, 175)
+SMALL_PREVIEW = (240, 135)
+LARGE_PREVIEW = (640, 360)
+HEAD_SIZE_MM = (156, 224)  # width and height of an average head, centered between the eyes
 DEFAULT_SCREEN_PX = (1440, 900)
 DEFAULT_SCREEN_MM = (286.9, 179.3)  # 13.3 inch MacBook Air
 
@@ -133,6 +139,9 @@ class TrialView:
     evidence: str = ""
     simulated: bool = False
     show_feedback: bool = True
+    head: HeadPlace | None = None
+    head_place: HeadPlace | None = None
+    head_correction: str = ""
     panel_at: tuple[float, float] = field(default=(0.5, 0.5))
 
 
@@ -168,29 +177,93 @@ def draw_target(canvas: Image, xy: Sequence[float], progress: float | None = Non
         cv2.ellipse(canvas, center, (22, 22), -90, 0, 360 * progress, GAZE, 3, cv2.LINE_AA)
 
 
-def draw_message(canvas: Image, lines: Sequence[str], preview: Image | None = None) -> None:
-    """Draw centered lines of text below the camera image. The first line is the heading."""
+def _draw_camera(
+    canvas: Image, preview: Image | None, left: int, top: int, size: tuple[int, int]
+) -> Image:
+    """Draw the camera image, or an empty frame without one, and return that part of the canvas."""
     import cv2
 
+    box = canvas[top : top + size[1], left : left + size[0]]
+    if preview is None:
+        box[:] = (20, 20, 20)
+    else:
+        # INTER_AREA would look slightly better, but takes 1.6 ms per displayed image.
+        box[:] = cv2.resize(preview, (box.shape[1], box.shape[0]), interpolation=cv2.INTER_LINEAR)
+    return box
+
+
+def _draw_head(box: Image, head: HeadPlace, color: Any, dashed: bool) -> None:
+    """Draw the outline of a head at its place in the mirrored camera image."""
+    import cv2
+
+    height, width = box.shape[:2]
+    # The focal length is the width of the image, as in ``measure_face``. A head cannot be nearer.
+    scale = width / max(head.z, 150.0)
+    x, y = np.clip((-head.x * scale, head.y * scale), -2 * width, 2 * width)
+    center = (round(width / 2 + x), round(height / 2 + y))
+    axes = (round(HEAD_SIZE_MM[0] / 2 * scale), round(HEAD_SIZE_MM[1] / 2 * scale))
+    thickness = max(2, width // 200)
+    if not dashed:
+        cv2.ellipse(box, center, axes, 0, 0, 360, color, max(1, thickness // 2), cv2.LINE_AA)
+        return
+    for start in range(0, 360, 15):
+        cv2.ellipse(box, center, axes, 0, start, start + 9, color, thickness, cv2.LINE_AA)
+
+
+def draw_head_guide(
+    canvas: Image,
+    lines: Sequence[str],
+    preview: Image | None,
+    place: HeadPlace,
+    head: HeadPlace | None,
+    correction: str,
+) -> None:
+    """Draw the screen that brings the head into place.
+
+    The dashed outline is where the head has to be, the thin one where it is. Both are green once the
+    head is in place.
+    """
+    height, width = canvas.shape[:2]
+    size = (min(LARGE_PREVIEW[0], width * 3 // 5), min(LARGE_PREVIEW[1], width * 27 // 80))
+    left, top = (width - size[0]) // 2, max(0, height // 2 - size[1] + 40)
+    box = _draw_camera(canvas, preview, left, top, size)
+    color = OUT_OF_PLACE if correction else IN_PLACE
+    _draw_head(box, place, color, dashed=True)
+    if head is not None:
+        _draw_head(box, head, color, dashed=False)
+    status = correction or "your head is in place"
+    _write_centered(canvas, status, top + size[1] + 45, 0.9, color)
+    for number, line in enumerate(lines):
+        _write_centered(canvas, line, top + size[1] + 90 + number * 32, 0.6, DIM_TEXT)
+
+
+def _write_centered(canvas: Image, text: str, y: int, scale: float, color: Any) -> None:
+    import cv2
+
+    (text_width, _), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, scale, 1)
+    _write(canvas, text, (canvas.shape[1] - text_width) // 2, y, scale, color)
+
+
+def draw_message(canvas: Image, lines: Sequence[str], preview: Image | None = None) -> None:
+    """Draw centered lines of text below the camera image. The first line is the heading."""
     height, width = canvas.shape[:2]
     top = height // 2 - 20 * len(lines)
     if preview is not None:
-        h, w = preview.shape[:2]
+        w, h = SMALL_PREVIEW
         top = max(top, h + 90)
-        canvas[top - h - 50 : top - 50, (width - w) // 2 : (width - w) // 2 + w] = preview
+        _draw_camera(canvas, preview, (width - w) // 2, top - h - 50, SMALL_PREVIEW)
     for number, line in enumerate(lines):
         scale = 0.9 if number == 0 else 0.6
-        (text_width, _), _ = cv2.getTextSize(line, cv2.FONT_HERSHEY_SIMPLEX, scale, 1)
-        color = TEXT if number == 0 else DIM_TEXT
-        _write(canvas, line, (width - text_width) // 2, top + number * 34, scale, color)
+        _write_centered(canvas, line, top + number * 34, scale, TEXT if number == 0 else DIM_TEXT)
 
 
 def draw_trial(canvas: Image, view: TrialView) -> None:
     """Draw the trial screen: status panel, gaze trail, gaze position and target."""
     import cv2
 
-    if view.show_feedback:
+    if view.show_feedback or view.head_correction:
         _draw_panel(canvas, view)
+    if view.show_feedback:
         if len(view.trail) > 1:
             points = np.array([_to_pixels(canvas, xy) for xy in view.trail], dtype=np.int32)
             cv2.polylines(canvas, [points], False, GAZE, 1, cv2.LINE_AA)
@@ -207,9 +280,13 @@ def _draw_panel(canvas: Image, view: TrialView) -> None:
     width, height = PANEL_SIZE
     x, y = _to_pixels(canvas, view.panel_at)
     x, y = max(0, x - width // 2), max(0, y - height // 2)
-    if view.preview is not None:
-        h, w = view.preview.shape[:2]
-        canvas[y : y + h, x : x + w] = view.preview
+    if view.preview is not None or view.head_place is not None:
+        box = _draw_camera(canvas, view.preview, x, y, SMALL_PREVIEW)
+        color = OUT_OF_PLACE if view.head_correction else IN_PLACE
+        if view.head_place is not None:
+            _draw_head(box, view.head_place, color, dashed=True)
+        if view.head is not None and view.head_correction:
+            _draw_head(box, view.head, color, dashed=False)
     left = x + 260
     tracking = "eyes tracked" if view.tracking else "EYES LOST"
     quality = f"valid {view.valid_share:.0%}   {view.fps:.0f} frames/s"
@@ -217,7 +294,9 @@ def _draw_panel(canvas: Image, view: TrialView) -> None:
     cv2.rectangle(canvas, (left, y + 38), (left + 28, y + 66), INDICATOR_COLORS[view.indicator], -1)
     label = f"workload: {view.indicator.name.lower()}"
     _write(canvas, label, left + 40, y + 59, 0.7)
-    if view.reason:
+    if view.head_correction:
+        _write(canvas, f"HEAD MOVED: {view.head_correction}", left, y + 92, 0.6, OUT_OF_PLACE)
+    elif view.reason:
         _write(canvas, view.reason, left, y + 92, 0.48, DIM_TEXT)
     _write(canvas, f"model: {view.model}", left, y + 116, 0.48, DIM_TEXT)
     _write(canvas, view.evidence, left, y + 138, 0.48, DIM_TEXT)

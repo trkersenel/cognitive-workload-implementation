@@ -71,6 +71,7 @@ flowchart LR
 | `src/eye_tracking/webcam.py` | Camera access, timestamps, reconnecting |
 | `src/eye_tracking/gaze_estimation.py` | Frame to gaze point, in camera pixels |
 | `src/eye_tracking/calibration.py` | Camera pixels to screen coordinates |
+| `src/eye_tracking/head_position.py` | Where the head has to be, and how to get back |
 | `src/eye_tracking/feeds.py` | Live gaze from the camera thread or from a simulation |
 | `src/stimulus.py` | Position of the moving target at any time |
 | `src/synchronization.py` | Target position at the time of a gaze sample, delay between target and gaze |

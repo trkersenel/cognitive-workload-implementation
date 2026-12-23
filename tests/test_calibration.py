@@ -14,6 +14,7 @@ from src.eye_tracking.calibration import (
     measure_quality,
     save_calibration,
 )
+from src.eye_tracking.head_position import HeadPlace
 
 GRID = [(x, y) for x in (0.1, 0.5, 0.9) for y in (0.1, 0.5, 0.9)]
 CHECKS = [(0.3, 0.3), (0.7, 0.3), (0.7, 0.7), (0.3, 0.7)]
@@ -126,11 +127,12 @@ def test_saved_calibration_is_restored_only_for_the_same_setup(tmp_path):
     path = tmp_path / "calibration.json"
     calibration = fit_calibration(record(GRID, noise=0.01, bend=60), 15)
     quality = measure_quality(calibration, record(CHECKS, noise=0.01), 15, SCREEN_MM, 550)
-    save_calibration(path, calibration, quality, {"source": "webcam"})
-    restored, same_quality = load_calibration(path, {"source": "webcam"})
+    head = HeadPlace(1.0, 2.0, 600.0, 3.0, 4.0)
+    save_calibration(path, calibration, quality, head, {"source": "webcam"})
+    restored, same_quality, same_head = load_calibration(path, {"source": "webcam"})
     points = camera_from_screen(CHECKS)
     np.testing.assert_array_equal(restored.to_screen(points), calibration.to_screen(points))
-    assert same_quality == quality
+    assert same_quality == quality and same_head == head
     with pytest.raises(CalibrationError, match="another camera"):
         load_calibration(path, {"source": "simulated"})
     path.write_text("{}")

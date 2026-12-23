@@ -74,15 +74,24 @@ class SampleWindow:
         self.rate_hz = rate_hz
         self.min_valid_share = min_valid_share
         self.max_gap_s = max_gap_s
-        self._rows: deque[tuple[float, float, float, float, float, bool]] = deque()
+        self._rows: deque[tuple[float, float, float, float, float, bool, bool]] = deque()
 
-    def add(self, sample: GazeSample, target: tuple[float, float]) -> None:
-        """Add a calibrated sample. Samples must arrive in order."""
+    def add(
+        self, sample: GazeSample, target: tuple[float, float], head_in_place: bool = True
+    ) -> None:
+        """Add a calibrated sample. Samples must arrive in order.
+
+        A sample recorded with the head out of place counts as lost, because the calibration does not
+        hold for it.
+        """
         if sample.space is not CoordinateSpace.NORMALIZED:
             raise ValueError("Calibrate the gaze before it enters the window")
         if self._rows and sample.timestamp_s <= self._rows[-1][0]:
             raise ValueError("Samples must have increasing timestamps")
-        self._rows.append((sample.timestamp_s, sample.x, sample.y, *target, sample.valid))
+        usable = sample.valid and head_in_place
+        self._rows.append(
+            (sample.timestamp_s, sample.x, sample.y, *target, usable, not head_in_place)
+        )
         oldest = sample.timestamp_s - self.window_s - 1.0  # one spare second for interpolation
         while self._rows[0][0] < oldest:
             self._rows.popleft()
@@ -105,13 +114,14 @@ class SampleWindow:
         rows = rows[rows[:, 0] > rows[-1, 0] - self.window_s + 0.5 / self.rate_hz]
         times = rows[:, 0]
         valid = rows[:, 5] == 1
+        moved = rows[:, 6].any()
         gaps = np.diff(np.concatenate([[times[0]], times[valid], [times[-1]]]))
         if gaps.max() > self.max_gap_s:
-            return "eyes lost for too long"
+            return "head moved, collecting new data" if moved else "eyes lost for too long"
         # Gaps up to one and a half frames are normal.
         missing = np.maximum(gaps - 1.5 / self.rate_hz, 0).sum()
         if 1 - missing / self.window_s < self.min_valid_share:
-            return "too many lost samples"
+            return "head moved, collecting new data" if moved else "too many lost samples"
         gaze = np.column_stack(
             [np.interp(times, times[valid], rows[valid, column]) for column in (1, 2)]
         )
@@ -166,9 +176,11 @@ class WorkloadMonitor:
         self._next_decision_s = -np.inf
         self._state = MonitorState(Indicator.UNCERTAIN, "collecting data")
 
-    def update(self, sample: GazeSample, target: tuple[float, float]) -> MonitorState:
+    def update(
+        self, sample: GazeSample, target: tuple[float, float], head_in_place: bool = True
+    ) -> MonitorState:
         """Add a calibrated sample and the target shown at its time, and return the current state."""
-        self._window.add(sample, target)
+        self._window.add(sample, target, head_in_place)
         if sample.timestamp_s < self._next_decision_s:
             return MonitorState(self._state.indicator, self._state.reason)
         window = self._window.read()

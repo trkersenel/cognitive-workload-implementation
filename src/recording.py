@@ -34,6 +34,12 @@ from src.contracts import (
     Trial,
 )
 from src.evaluation.live_models import load_live_models
+from src.eye_tracking.head_position import (
+    HeadLimits,
+    HeadPlace,
+    find_head_correction,
+    is_measured,
+)
 from src.realtime import Decision, Indicator, WorkloadMonitor
 from src.stimulus import Stimulus, create_stimulus
 
@@ -223,6 +229,21 @@ def session_config(session: Session) -> Config:
     return Config(session.info["config"])
 
 
+def read_face(row: Any) -> FaceMeasurement | None:
+    """Return the face behind a row of ``samples.csv``, or None if there was none."""
+    face = FaceMeasurement(*(float(getattr(row, column)) for column in FACE_COLUMNS))
+    return face if is_measured(face) else None
+
+
+def read_head_rule(session: Session) -> tuple[HeadPlace, HeadLimits] | None:
+    """Return the head position of the calibration and its limits, or None for older sessions."""
+    place = session.info.get("calibration", {}).get("head")
+    if place is None:
+        return None
+    limits = session_config(session).get("calibration.head_limits")
+    return HeadPlace(**place), HeadLimits(**limits)
+
+
 def replay(session: Session, live_models: Path) -> pd.DataFrame:
     """Send the recorded gaze through the models again.
 
@@ -234,6 +255,7 @@ def replay(session: Session, live_models: Path) -> pd.DataFrame:
     objection = calibration.get("objection", "")
     models = load_live_models(live_models, config, calibration["sample_noise"], objection)
     monitor = WorkloadMonitor(models, config)
+    head = read_head_rule(session)
     onset_s = config.get("preprocessing.discard_onset_s")
     rows = []
     for trial in session.trials.itertuples():
@@ -251,7 +273,9 @@ def replay(session: Session, live_models: Path) -> pd.DataFrame:
                 row.confidence,
                 bool(row.tracking_valid),
             )
-            state = monitor.update(sample, (row.target_x, row.target_y))
+            face = read_face(row)
+            moved = head is not None and face is not None and find_head_correction(face, *head)
+            state = monitor.update(sample, (row.target_x, row.target_y), not moved)
             for decision in state.decisions:
                 level = None if decision.level is None else decision.level.name.lower()
                 rows.append(

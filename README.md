@@ -7,7 +7,7 @@ movement less smooth. The paper classifies workload as low or high from that dev
 
 > **Status:** The offline reproduction (Phase 2A) and the webcam application (Phase 2B) are implemented. The
 > webcam application runs in real time, but its gaze was too inaccurate in two tests with a person,
-> mainly because the head moved after calibration.
+> mainly because the head moved after calibration. It now guides the head into place and warns when it moves.
 
 ## Results
 

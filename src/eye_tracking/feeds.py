@@ -23,7 +23,7 @@ from src.eye_tracking.webcam import Frame, Webcam
 
 logger = logging.getLogger(__name__)
 
-PREVIEW_SIZE = (240, 135)
+PREVIEW_SIZE = (640, 360)
 MAX_WAITING_SAMPLES = 300  # ten seconds at 30 frames per second
 CLOSE_TIMEOUT_S = 5.0  # OpenCV gives up a read after one second
 
@@ -140,7 +140,7 @@ class WebcamFeed:
         if landmarks is not None:
             scale = np.array(PREVIEW_SIZE) / (frame.image.shape[1], frame.image.shape[0])
             for x, y in landmarks[list(PUPIL_LANDMARKS)] * scale:
-                cv2.circle(small, (int(x), int(y)), 3, (80, 220, 80), 1, cv2.LINE_AA)
+                cv2.circle(small, (int(x), int(y)), 7, (80, 220, 80), 2, cv2.LINE_AA)
         return cv2.flip(small, 1)  # people expect to see themselves as in a mirror
 
     def poll(self) -> list[Observation]:
@@ -191,6 +191,8 @@ class SimulatedFeed:
     # Camera pixels per screen fraction, similar to a face 55 cm in front of a 13 inch laptop.
     GAIN = np.array([[-130.0, 4.0], [3.0, 85.0]])
     OFFSET = np.array([3.0, -20.0])
+    # A head that never moves, at the place where the application wants it.
+    FACE = FaceMeasurement(0, 0, 0, 0, 0, 650, 0, 0, 0, 0)
 
     def __init__(
         self,
@@ -227,7 +229,7 @@ class SimulatedFeed:
             self._next_s += (1 + self._rng.uniform(-0.1, 0.1)) / self.fps
             if self._rng.random() < self.drop_share:
                 continue
-            observations.append(Observation(self._sample(time_s), 0.0))
+            observations.append(Observation(self._sample(time_s), 0.0, self.FACE))
             self._frame_id += 1
         return observations
 

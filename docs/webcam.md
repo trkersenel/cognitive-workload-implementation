@@ -43,7 +43,7 @@ uses. To use another one, set `webcam.camera` to a part of its name.
 | `--duration 26` | Seconds per trial |
 | `--n-back 2` | Secondary task that was really performed. Stored as the label, never predicted |
 | `--reuse-calibration` | Uses the last calibration of the same camera and screen |
-| `--hide-feedback` | Shows only the target. Use it for data collection, because feedback distracts |
+| `--hide-feedback` | Shows only the target, and a warning if the head moves. Use it for data collection, because feedback distracts |
 | `--simulate` | Invented gaze instead of the camera, to try the software |
 
 Keys: space continues, `R` repeats the calibration, Escape or `Q` quits.
@@ -85,10 +85,27 @@ the camera: doing that during a read crashes OpenCV.
 | Dataset screen | 1680 x 1050 pixels | Input of the models, as in training |
 
 **Gaze.** The gaze point of `gazetimation` is used, as in the paper. It lies in the camera image and moves with the
-head, so **the head has to stay where it was during calibration.** Nothing detects yet that it moved. Two
+head, so **the head has to stay where it was during calibration** (see below). Two
 alternatives can be chosen with `webcam.gaze_model`. `gazetimation_arrow` is the same point relative to the pupil.
 `head_compensated` is a calculation of this project: it finds the center of the eyeball from the head pose, and
 follows the line through the iris to the plane of the screen.
+
+**Head position.** The paper describes no control of the head, so this is an addition. It does not change how gaze or
+workload are computed, it only decides which gaze is used.
+
+1. Before the calibration, a dashed outline of a head is drawn over the mirrored camera image. A thin outline shows
+   where the head is, and a short text says how to move. The calibration only starts once the head is in place.
+2. The median head position during the calibration becomes the reference. If the head left it for more than 20% of the
+   time, the calibration has to be repeated.
+3. Before each trial, and with `--reuse-calibration`, the head has to be back at the reference.
+4. During a trial, gaze recorded with the head more than 10 mm to the side, up or down, 30 mm nearer or farther, or
+   turned by more than 5 degrees counts as lost. After half a second the indicator turns gray, and the outline and
+   the way back are shown. Estimates return when the 8 s window is free of the movement.
+
+The limits are assumptions (`calibration.head_limits`). In the second recording 98% of the calibration was within
+them. They stop large movements but **do not make the gaze accurate**: with the calibration of that recording, a
+shift of 10 mm to the side moves the point of `gazetimation` by about 50 mm on the screen, and 10 mm up or down by
+about 145 mm. Millimetres are approximate, because the field of view of the camera is assumed.
 
 **Calibration.** The user looks at 9 points. An affine or quadratic mapping is chosen by leaving out one point
 at a time. Four *other* points then measure the error, in millimetres and degrees, and the noise. The result
@@ -102,7 +119,7 @@ image and interpolated at the time of each gaze sample. It is never extrapolated
 stood still for more than 0.1 s.
 
 **Windows.** 8 s long, moved by 1 s. Blinks are interpolated. The indicator turns gray if the camera or the
-eyes are lost for more than 0.5 s, if fewer than 80% of a window are valid, if the features lie outside the range of the training
+eyes are lost for more than 0.5 s, if the head moved, if fewer than 80% of a window are valid, if the features lie outside the range of the training
 data, or if the votes are tied.
 
 **Recording.** Each session has a folder with `session.json` (settings, calibration, models), `samples.csv`,
@@ -186,7 +203,7 @@ cases the old calculation was slightly better.
 
 The point of `gazetimation` was reconstructed from the recorded values. After calibration the head came about 7 cm
 closer to the screen, and later moved back and forth. **None of the three is accurate enough**, and the default
-suffers most from such movements. The calibration error does not show this, because the head was still at that time.
+suffers most from such movements. The application now checks the head position, which it did not do then. The calibration error does not show this, because the head was still at that time.
 The workload estimates of this session, "high" in all 17 windows of the Kalman model, are therefore meaningless.
 
 `gazetimation` is still the default, because this project reproduces the paper. The paper reports no webcam
@@ -224,6 +241,7 @@ gaze numbers were simulated, since a still portrait cannot follow a target.
 | Face landmarks | MediaPipe Face Mesh, through the library | MediaPipe Face Landmarker, same 478 points | Face Mesh was removed from MediaPipe |
 | Head pose fit | RANSAC, 3 mm tolerance | Least squares | RANSAC found no solution in any of 135 frames of the test portrait. `webcam.pose_fit: library` restores it |
 | Calibration | Not described | 9 points plus 4 for validation | Camera pixels say nothing about the screen |
+| Head position | Not described | Outline to fill, gray indicator after a movement | The calibration only holds for one head position |
 | Smoothing | "Temporal smoothing" | Mean of 8 frames | Default of `gazetimation` |
 | Window, step, votes | Not stated | 8 s, 1 s, 5 | Assumptions |
 | Main model | Text suggests adaptive B-spline | Kalman | The only usable one under webcam conditions. The others run too |
@@ -241,7 +259,7 @@ With the library's own fit, the port returns the same numbers as the original co
   measurement.
 - Noise is measured while looking at fixed points, before the trial. If it grows later, the result drifts
   towards "high".
-- **Head movements after calibration shift the gaze**, and the application does not notice them.
+- **Head movements after calibration shift the gaze**, even those too small for the warning.
 - The Kalman model scales gaze with the range of the target, as in the paper. It needs to know the target.
 - `confidence` is how far the eyes are open, from 0 to 1, because neither MediaPipe nor `gazetimation` reports a
   confidence per frame. It is not a probability.

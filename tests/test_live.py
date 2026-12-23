@@ -24,6 +24,13 @@ from src.evaluation.live_models import (
     validate,
 )
 from src.eye_tracking.feeds import SimulatedFeed
+from src.eye_tracking.head_position import (
+    HeadLimits,
+    HeadPlace,
+    average_place,
+    find_head_correction,
+    share_in_place,
+)
 from src.eye_tracking.webcam import CameraError
 from src.models import ESTIMATORS, create_estimator
 from src.performance import ResourceMeter, format_summary, summarize_rate, summarize_session
@@ -37,7 +44,16 @@ from src.recording import (
 )
 from src.recording import replay as replay_session
 from src.stimulus import create_stimulus
-from src.visualization.dashboard import KEY_SPACE, ScreenInfo
+from src.visualization.dashboard import (
+    IN_PLACE,
+    KEY_SPACE,
+    OUT_OF_PLACE,
+    ScreenInfo,
+    TrialView,
+    draw_head_guide,
+    draw_trial,
+    new_canvas,
+)
 
 LOW, HIGH = WorkloadLevel.LOW, WorkloadLevel.HIGH
 SCREEN = ScreenInfo((320, 200), (286.9, 179.3), True)
@@ -500,6 +516,165 @@ def test_head_pose_is_recorded_and_older_recordings_stay_readable(tmp_path):
     old.to_csv(writer.folder / "samples.csv", index=False)
     rows = read_session(writer.folder).samples
     assert rows["head_yaw"].isna().all() and rows["camera_x"].notna().all()
+
+
+# Head position
+
+PLACE, LIMITS = HeadPlace(5, -5, 600, 1, 8), HeadLimits(10, 30, 5)
+
+
+def face_at(x=5.0, y=-5.0, z=600.0, yaw=1.0, pitch=8.0):
+    return FaceMeasurement(yaw, pitch, 0, x, y, z, 0, 0, 0, 0)
+
+
+@pytest.mark.parametrize(
+    ("moved", "correction"),
+    [
+        ({}, ""),
+        ({"x": 14, "y": -14, "z": 629, "yaw": 5.9, "pitch": 3.1}, ""),
+        ({"x": 16}, "move right"),  # right in the image is the person's left
+        ({"x": -6}, "move left"),
+        ({"y": 6}, "move up"),
+        ({"y": -16}, "move down"),
+        ({"z": 631}, "move closer"),
+        ({"z": 569}, "move back"),
+        ({"yaw": -4.1}, "turn your head back"),
+        ({"pitch": 13.1}, "turn your head back"),
+        ({"x": 16, "z": 700}, "move closer"),  # the larger mistake first
+    ],
+)
+def test_head_correction_names_the_way_back(moved, correction):
+    assert find_head_correction(face_at(**moved), PLACE, LIMITS) == correction
+
+
+def test_start_position_accepts_any_rotation():
+    assert find_head_correction(face_at(yaw=60), HeadPlace(5, -5, 600), LIMITS) == ""
+
+
+def test_average_place_ignores_a_short_movement():
+    faces = [face_at()] * 9 + [face_at(x=80)]
+    assert average_place(faces) == PLACE
+    assert share_in_place(faces, PLACE, LIMITS) == 0.9
+    assert np.isnan(share_in_place([], PLACE, LIMITS))
+
+
+def test_window_drops_gaze_recorded_with_the_head_out_of_place():
+    window = SampleWindow(3.0, 30, min_valid_share=0.8, max_gap_s=0.5)
+    answers = {}
+    for i in range(240):
+        t = i / 30
+        window.add(sample(t, x=9.0 if 2 <= t < 2.3 else t), (t, 0.0), not 2 <= t < 2.3)
+        if i == 110:
+            gaze, _ = window.read()
+            np.testing.assert_allclose(gaze.xy[:, 0], gaze.timestamps_s)  # 9.0 is not in it
+    window = SampleWindow(3.0, 30, min_valid_share=0.8, max_gap_s=0.5)
+    for i in range(240):
+        t = i / 30
+        window.add(sample(t), (t, 0.0), not 3 <= t < 3.8)
+        answers[i] = window.read()
+    assert not isinstance(answers[100], str)
+    assert answers[114] == answers[160] == "head moved, collecting new data"
+    assert not isinstance(answers[239], str)  # usable again once the movement has left the window
+
+
+class MovingHead(SimulatedFeed):
+    """Moves the head during a part of the session, given in seconds after the start."""
+
+    def __init__(self, clock, moves, **options):
+        super().__init__(clock, **options)
+        self.start, self.moves = clock(), moves
+
+    def poll(self):
+        def face(time_s):
+            for begin, end, change in self.moves:
+                if begin <= time_s - self.start < end:
+                    return None if change is None else replace(self.FACE, **change)
+            return self.FACE
+
+        return [replace(o, face=face(o.sample.timestamp_s)) for o in super().poll()]
+
+
+def test_moved_head_turns_the_indicator_gray_and_shows_the_way_back(
+    run_session, short_config, tmp_path, monkeypatch
+):
+    views = []
+    monkeypatch.setattr(src.app, "draw_trial", lambda _, view: views.append(replace(view)))
+    clock = FakeClock()
+    # The calibration takes 26 s. The trial follows at once, because the space bar is held.
+    feed = MovingHead(clock, [(33, 35, {"head_x": 25})], blink_every_s=0)
+    session = run_session([plan(short_config, duration=16)], feed=feed, clock=clock)
+    trial_start = session.trials["start_s"][0] - 50
+    shown = {round(trial_start + i / 60, 1): view for i, view in enumerate(views)}
+    assert shown[32.8].head_correction == "" and shown[32.8].indicator is not Indicator.UNCERTAIN
+    assert shown[34.5].head_correction == "move right"
+    assert shown[34.5].indicator is Indicator.UNCERTAIN
+    assert shown[35.5].head_correction == ""
+    assert shown[41.0].indicator is not Indicator.UNCERTAIN
+    reasons = session.predictions["reason"].dropna()
+    assert reasons.str.contains("head moved").any()
+
+    assert session.info["calibration"]["head"]["z"] == 650
+    assert count_differences(session.predictions, replay_session(session, tmp_path)) == 0
+    in_place = summarize_session(session)["trials"][0]["head_in_place"]
+    assert in_place == pytest.approx(14 / 16, abs=0.02)
+    assert "head in place" in format_summary(summarize_session(session))
+
+
+def test_calibration_starts_only_with_the_head_in_the_outline(run_session, short_config):
+    clock = FakeClock()
+    feed = MovingHead(clock, [(0, 4, {"head_z": 900}), (4, 6, None)])
+    session = run_session([plan(short_config, duration=4)], feed=feed, clock=clock)
+    first = session.samples["timestamp_s"].min() - 50
+    assert 6 + short_config.get("calibration.settle_s") <= first < 7.2
+
+
+def test_calibration_is_repeated_after_a_head_movement(run_session, short_config):
+    clock = FakeClock()
+    feed = MovingHead(clock, [(10, 20, {"head_y": 30})])
+    session = run_session([plan(short_config, duration=4)], feed=feed, clock=clock)
+    rows = (session.samples["trial_id"] == "calibration").sum()
+    assert rows > 1.8 * 9 * 1.2 * 30
+    assert session.info["calibration"]["head"]["y"] == 0
+
+
+def test_reused_calibration_needs_the_same_head_position(run_session, short_config):
+    run_session([plan(short_config, duration=4)])
+    clock = FakeClock()
+    feed = MovingHead(clock, [(0, 5, {"head_x": 25})])
+    session = run_session(
+        [plan(short_config, duration=4)], feed=feed, clock=clock, reuse=True, name="again"
+    )
+    assert session.trials["start_s"][0] - 50 >= 5
+
+
+def count_pixels(image, color):
+    return int((np.abs(image.astype(int) - color).max(axis=2) < 12).sum())
+
+
+def test_outline_is_dashed_mirrored_and_changes_its_color():
+    size = (1440, 900)
+
+    def draw(head, correction):
+        canvas = new_canvas(size)
+        place = HeadPlace(0, 0, 650)
+        draw_head_guide(canvas, ["line"], None, place, head, correction)
+        return canvas
+
+    empty, wrong = draw(None, "no face found"), draw(HeadPlace(100, 0, 650), "move right")
+    right = draw(HeadPlace(0, 0, 650), "")
+    assert count_pixels(empty, OUT_OF_PLACE) > 500 and count_pixels(empty, IN_PLACE) == 0
+    assert count_pixels(right, IN_PLACE) > 500 and count_pixels(right, OUT_OF_PLACE) == 0
+    # The person is too far to their left, which is left in a mirror.
+    extra = np.argwhere(np.abs(wrong[:500].astype(int) - empty[:500]).max(axis=2) > 60)
+    assert extra[:, 1].mean() < 700
+
+
+def test_warning_is_shown_even_without_feedback():
+    view = TrialView((0.1, 0.1), show_feedback=False, head_place=PLACE, head=PLACE)
+    quiet, warned = new_canvas((1440, 900)), new_canvas((1440, 900))
+    draw_trial(quiet, view)
+    draw_trial(warned, replace(view, head_correction="move back"))
+    assert count_pixels(quiet, OUT_OF_PLACE) == 0 < count_pixels(warned, OUT_OF_PLACE)
 
 
 def test_frozen_camera_turns_the_indicator_gray(run_session, short_config, monkeypatch):
