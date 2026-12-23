@@ -23,6 +23,7 @@ from src.eye_tracking.calibration import (
     CalibrationPoint,
     CalibrationQuality,
     ScreenCalibration,
+    find_calibration_objection,
     fit_calibration,
     load_calibration,
     measure_quality,
@@ -201,6 +202,7 @@ class SessionRunner:
             "camera": self.feed.describe().get("camera"),
             "frame_size_px": self.config.get("webcam.frame_size_px"),
             "pose_fit": self.config.get("webcam.pose_fit"),
+            "gaze_model": self.config.get("webcam.gaze_model"),
         }
 
     def _calibrate(self) -> None:
@@ -225,8 +227,11 @@ class SessionRunner:
                 self.calibration = None
         save_calibration(self._calibration_path, self.calibration, self.quality, context)
         self.models = self._load_models()
+        if self._objection():
+            logger.warning("No workload estimates: %s", self._objection())
         self.writer.info["calibration"] = {
             **asdict(self.quality),
+            "objection": self._objection(),
             "mapping": self.calibration.to_dict(),
         }
         self.writer.info["models"] = {
@@ -239,8 +244,14 @@ class SessionRunner:
         }
         self.writer.save()
 
+    def _objection(self) -> str:
+        return find_calibration_objection(
+            self.quality, self.config.get("calibration.max_error_deg")
+        )
+
     def _load_models(self) -> list[LiveModel]:
-        return load_live_models(self._live_models, self.config, self.quality.sample_noise)
+        noise, objection = self.quality.sample_noise, self._objection()
+        return load_live_models(self._live_models, self.config, noise, objection)
 
     def _measure_calibration(self) -> None:
         minimum = self.config.get("calibration.min_samples")
@@ -278,6 +289,7 @@ class SessionRunner:
                         (x, y),
                         observation.gaze_latency_s,
                         self._clock() - sample.timestamp_s,
+                        observation.face,
                     )
                     if sample.valid:
                         collected.append((sample.x, sample.y))
@@ -286,11 +298,20 @@ class SessionRunner:
 
     def _describe_quality(self) -> list[str]:
         q = self.quality
-        lines = [
-            "Calibration result",
+        error = (
             f"Average error {q.accuracy_mm:.0f} mm ({q.accuracy_deg:.1f} degrees), "
-            f"noise {q.sample_noise:.1%} of the screen width",
-        ]
+            f"noise {q.sample_noise:.1%} of the screen width"
+        )
+        if self._objection():
+            limit = self.config.get("calibration.max_error_deg")
+            return [
+                "Calibration too inaccurate, please repeat it",
+                error,
+                f"Workload is only estimated below {limit:.0f} degrees.",
+                "Keep your head still, look at the center of each point, and avoid light from behind.",
+                "R: repeat     SPACE: continue without workload estimates     ESC: quit",
+            ]
+        lines = ["Calibration result", error]
         for model in self._load_models():
             if model.estimator is None:
                 lines.append(f"{model.name}: not usable, {model.reason}")
@@ -364,6 +385,7 @@ class SessionRunner:
                     target,
                     observation.gaze_latency_s,
                     output_latency,
+                    observation.face,
                 )
                 for decision in state.decisions:
                     self.writer.write_decision(trial_id, decision, state.indicator, output_latency)

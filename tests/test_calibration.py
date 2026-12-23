@@ -8,6 +8,7 @@ from src.eye_tracking.calibration import (
     CalibrationError,
     CalibrationPoint,
     ScreenCalibration,
+    find_calibration_objection,
     fit_calibration,
     load_calibration,
     measure_quality,
@@ -67,6 +68,14 @@ def test_quality_reports_the_noise_and_a_shift_that_was_put_in():
     assert quality.accuracy_deg == pytest.approx(np.degrees(np.arctan(29 / 550)), rel=0.01)
 
 
+def test_only_an_inaccurate_calibration_is_objected_to():
+    calibration = fit_calibration(record(GRID), 15)
+    good = measure_quality(calibration, record(CHECKS), 15, SCREEN_MM, 550)
+    assert find_calibration_objection(good, 3.0) == ""
+    poor = replace(good, accuracy_deg=6.0)
+    assert "6.0 degrees" in find_calibration_objection(poor, 3.0)
+
+
 def test_slow_drift_counts_as_spread_but_not_as_sample_noise():
     calibration = fit_calibration(record(GRID), 15)
     drift = np.linspace(-0.05, 0.05, 36)[:, None] * (1, 0)
@@ -104,7 +113,7 @@ def test_transform_changes_the_space_and_keeps_lost_samples_lost():
 
     lost = calibration.transform(GazeSample.lost(4, 2.0, CoordinateSpace.CAMERA_PX))
     assert not lost.valid and np.isnan(lost.x)
-    with pytest.raises(ValueError, match="camera pixels"):
+    with pytest.raises(ValueError, match="uncalibrated"):
         calibration.transform(result)  # already on the screen
 
 

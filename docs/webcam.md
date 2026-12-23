@@ -5,12 +5,14 @@ of Phase 2A on the result about once per second. It follows the paper's descript
 laptop webcam at 30 Hz, temporal smoothing, classification on sliding windows, a majority vote, and a green,
 red or gray indicator.
 
-**What has not been tested yet: a real camera with a real person.** Tracking quality, calibration error and
-workload predictions for people are unknown until someone runs it. Every number below says how it was obtained.
+**It runs with a real camera, but useful gaze from a real person has not been shown yet.** In the
+[first recording](#first-recording-with-a-person) the gaze was too inaccurate for any workload estimate. The
+correction made after it has only been tested in simulation. Every number below says how it was obtained.
 
 - [Run it](#run-it)
 - [How it works](#how-it-works)
 - [Which models can be used](#which-models-can-be-used)
+- [First recording with a person](#first-recording-with-a-person)
 - [Performance](#performance)
 - [Deviations from the paper](#deviations-from-the-paper)
 - [Limitations](#limitations)
@@ -56,7 +58,7 @@ images, in `recordings/`, which git ignores. Raw video is only recorded with `we
 ```mermaid
 flowchart LR
   subgraph camera [Camera thread, 30 Hz]
-    CAM[OpenCV frame<br/>+ timestamp] --> FACE[Face landmarks] --> ARROW[Gaze arrow<br/>camera pixels]
+    CAM[OpenCV frame<br/>+ timestamp] --> FACE[Face landmarks<br/>and head pose] --> ARROW[Line of sight<br/>millimetres]
   end
   subgraph main [Main thread, display rate]
     CAL[Calibration<br/>to screen] --> SYNC[Target at the<br/>time of the sample] --> WIN[8 s window] --> MOD[Models] --> VOTE[Majority of 5] --> IND[Indicator]
@@ -71,18 +73,26 @@ flowchart LR
 camera's rate. The queue between the threads holds gaze samples, never images. Only the camera thread releases
 the camera: doing that during a read crashes OpenCV.
 
-**Coordinates.** Four systems occur, and each `GazeSample` states its own:
+**Coordinates.** Five systems occur, and each `GazeSample` states its own:
 
 | System | Unit | Used for |
 |---|---|---|
-| Camera | Pixels of the image | Face landmarks, gaze arrow |
+| Camera image | Pixels of the image | Face landmarks, gaze arrow of `gazetimation` |
+| Camera plane | Approximate millimetres from the camera | Head-compensated gaze, before calibration |
 | Normalized | Fraction of the screen, (0, 0) top left, (1, 1) bottom right | Everything after calibration |
 | Screen | Points of the display | Drawing only |
 | Dataset screen | 1680 x 1050 pixels | Input of the models, as in training |
 
+**Head movements.** People turn their head a little while looking at a point, and the eyes turn back by the same
+amount. The application therefore computes the center of the eyeball from the head pose, and follows the line
+through the iris to the plane of the screen. The result is the same whether the eyes or the head did the work.
+
 **Calibration.** The user looks at 9 points. An affine or quadratic mapping is chosen by leaving out one point
 at a time. Four *other* points then measure the error, in millimetres and degrees, and the noise. The result
-is shown with the models it permits, and can be accepted or repeated.
+is shown with the models it permits, and can be accepted or repeated. Above an error of 3 degrees (29 mm) no
+workload is estimated. The limit is an assumption: a wrong but *constant* mapping hardly affects the Kalman model
+(MCC 0.22 to 0.27 for errors up to 60 mm in a simulation), but a large error is a sign that the gaze depends on
+something else than the eyes.
 
 **Time.** Camera, display and models share one monotonic clock. The target position is stored for every drawn
 image and interpolated at the time of each gaze sample. It is never extrapolated, and unknown if the display
@@ -93,7 +103,8 @@ eyes are lost for more than 0.5 s, if fewer than 80% of a window are valid, if t
 data, or if the votes are tied.
 
 **Recording.** Each session has a folder with `session.json` (settings, calibration, models), `samples.csv`,
-`stimulus.csv`, `trials.csv` and `predictions.csv`. A replay of a simulated session gave the same decision and
+`stimulus.csv`, `trials.csv` and `predictions.csv`. Each sample also holds the head pose, the position of the iris
+and the arrow of `gazetimation`, so both gaze calculations can be compared later on the same recording. A replay of a simulated session gave the same decision and
 score for all of its 196 decisions.
 
 ## Which models can be used
@@ -130,6 +141,35 @@ For comparison, whole slow trials at 250 Hz give 0.30 (Kalman), 0.10 (B-spline),
 trained at 5% and tested at 6.25% calls 96% of the low workload windows high. For this reason the levels are
 close together, and noise more than 10% above the highest level is refused.
 
+## First recording with a person
+
+One person, one circular trial, built-in camera of a MacBook Air M1, gaze calculation of `gazetimation`:
+
+| Measurement | Result |
+|---|---|
+| Frames | 30.0 per second, none dropped, eyes found in all of them |
+| Calibration error | 58 mm (6 degrees) |
+| Gaze to target | 85 mm, median |
+| Correlation with the target | Horizontal 0.78 (mirrored axis), vertical -0.09 |
+
+The gaze was unusable. Vertical movements were not measured at all, and three points in the same column gave very
+different values. Within a point the gaze drifted slowly, which fits a turning head better than moving eyes. The head
+pose was not recorded, so this is a likely cause and not a proven one. The application still showed workload
+estimates, because it only checked the noise. They were meaningless.
+
+Two changes followed: the limit for the calibration error and the head compensation. In a simulation with known gaze,
+a landmark error of 0.3 pixels and an eye as assumed, the error on the validation points changed like this:
+
+| Head | `gazetimation` | Head-compensated |
+|---|---|---|
+| Still | 5 mm | 4 mm |
+| Turned by 5 degrees after calibration | 17 mm | 3 mm |
+| 40 mm closer after calibration | 25 mm | 3 mm |
+| Random turns up to 4 degrees at each point | 11 mm | 3 mm |
+
+If the real eye differs from the assumed one, up to 14 mm remain after a turn of 5 degrees, and in one of three
+cases the old calculation was slightly better. **Whether it helps a real person is open until the next recording.**
+
 ## Performance
 
 MacBook Air M1, 8 GB, macOS 27, Python 3.13, no GPU. **The camera was replaced by a still, public-domain portrait
@@ -150,8 +190,9 @@ gaze numbers were simulated, since a still portrait cannot follow a target.
   main thread, 18 ms per image, and keeps the display slightly below 60 Hz. Opening the window took 0.3 s once.
 - **A decision describes the past.** It covers the last 8 s, and the majority of five votes needs about 3 s more to
   change. This delay is far longer than the computing time.
-- **Not measured:** the camera's own delay and real frame rate, tracking in real light, calibration error with a
-  person, long sessions. `camera-check` and `realtime` measure these, except for the camera's own delay.
+- **With the real camera** the figures were the same: 30.0 frames per second, 58 images per second, 30 ms from
+  frame to prediction, 113% of one core, 359 MB.
+- **Not measured:** the camera's own delay, long sessions.
 
 ## Deviations from the paper
 
@@ -160,7 +201,7 @@ gaze numbers were simulated, since a still portrait cannot follow a target.
 | Gaze library | `gazetimation` | Its calculation, ported ([licence](../licenses/gazetimation.txt)) | Version 0.2.3 does not run with current MediaPipe and NumPy |
 | Face landmarks | MediaPipe Face Mesh, through the library | MediaPipe Face Landmarker, same 478 points | Face Mesh was removed from MediaPipe |
 | Head pose fit | RANSAC, 3 mm tolerance | Least squares | RANSAC found no solution for the test portrait. `webcam.pose_fit: library` restores it |
-| Gaze value | Point in the camera image | Arrow from the pupil to that point | The point moves with the head. In a simulation, 10 mm of head movement shifted the result by 33 mm, now 8 mm |
+| Gaze calculation | `gazetimation` | Own calculation with head pose | The result of `gazetimation` also changes with the head. `webcam.gaze_model: gazetimation` restores it, as an arrow from the pupil |
 | Calibration | Not described | 9 points plus 4 for validation | Camera pixels say nothing about the screen |
 | Smoothing | "Temporal smoothing" | Mean of 8 frames | Default of `gazetimation` |
 | Window, step, votes | Not stated | 8 s, 1 s, 5 | Assumptions |
@@ -181,7 +222,7 @@ With the library's own fit, the port returns the same numbers as the original co
   measurement.
 - Noise is measured while looking at fixed points, before the trial. If it grows later, the result drifts
   towards "high".
-- Turning the head after calibration shifts the gaze. In the simulation, 5 degrees moved it by about 20 mm.
+- The correction for head movements assumes an average eye. Keeping the head still remains important.
 - `confidence` is how far the eyes are open, from 0 to 1, because neither MediaPipe nor `gazetimation` reports a
   confidence per frame. It is not a probability.
 - Without a secondary task, a session has no true workload label. Nothing here can check a prediction then.

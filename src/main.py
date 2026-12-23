@@ -28,7 +28,7 @@ from src.evaluation.live_models import (
 from src.evaluation.report import build_report
 from src.eye_tracking.calibration import CalibrationError
 from src.eye_tracking.feeds import GazeFeed, SimulatedFeed, WebcamFeed
-from src.eye_tracking.gaze_estimation import FaceLandmarkGazeEstimator, PoseFit
+from src.eye_tracking.gaze_estimation import FaceLandmarkGazeEstimator, GazeModel, PoseFit
 from src.eye_tracking.webcam import Webcam
 from src.models import ESTIMATORS
 from src.performance import ResourceMeter, format_summary, summarize_latency, summarize_rate
@@ -139,6 +139,7 @@ def open_webcam(config: Config, video_path: Path | None = None) -> WebcamFeed:
         PROJECT_ROOT / config.get("webcam.face_model"),
         config.get("webcam.min_eye_openness"),
         PoseFit(config.get("webcam.pose_fit")),
+        GazeModel(config.get("webcam.gaze_model")),
     )
     size = tuple(config.get("webcam.frame_size_px"))
     webcam = Webcam(config.get("webcam.camera"), size, config.get("webcam.target_fps"))

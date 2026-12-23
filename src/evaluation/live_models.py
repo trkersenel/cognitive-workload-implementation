@@ -297,8 +297,16 @@ def find_objection(name: str, level: float, validation: Sequence[Validation]) ->
     return ""
 
 
-def load_live_models(folder: Path, config: Config, sample_noise: float) -> list[LiveModel]:
+def load_live_models(
+    folder: Path, config: Config, sample_noise: float, objection: str = ""
+) -> list[LiveModel]:
     """Train every supported model for the noise measured during calibration.
+
+    Args:
+        folder: Output of ``train_live_models``.
+        config: Project configuration.
+        sample_noise: Noise as a fraction of the screen width.
+        objection: Why no model may be used, for example a poor calibration. Empty if there is nothing.
 
     Models that cannot be used are returned too, with the reason and without an estimator.
     """
@@ -307,6 +315,9 @@ def load_live_models(folder: Path, config: Config, sample_noise: float) -> list[
     prepared = live_config(config)
     models = []
     for name in ESTIMATORS:
+        if objection:
+            models.append(LiveModel(name, None, None, objection))
+            continue
         if level is None:
             reason = f"gaze noise {sample_noise:.1%} of the screen width is above the tested range"
             models.append(LiveModel(name, None, None, reason))

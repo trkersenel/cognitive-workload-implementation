@@ -14,6 +14,9 @@ Deviations from the library:
   points and always gives one.
 * The library returns a gaze point in the camera image, which moves with the head. This module uses the
   arrow from the pupil to that point, which the library also provides.
+* ``GazeModel.HEAD_COMPENSATED`` (the default) replaces the library's gaze calculation. In the first
+  recording with a person, the arrow changed as much with the head as with the eyes. See
+  ``head_compensated_gaze``. ``GazeModel.GAZETIMATION`` restores the library's.
 
 The result is an approximation from an RGB image and not equivalent to the 250 Hz infrared eye tracker
 behind the dataset.
@@ -27,7 +30,7 @@ from typing import Any, Protocol
 
 import numpy as np
 
-from src.contracts import CoordinateSpace, FloatArray, GazeSample
+from src.contracts import CoordinateSpace, FaceMeasurement, FloatArray, GazeSample
 from src.eye_tracking.webcam import Frame
 
 # Landmarks used by gazetimation: nose tip, chin, outer eye corners, mouth corners.
@@ -52,6 +55,29 @@ HEAD_POSE_DEPTH = 40
 EYELIDS = ((159, 145, 33, 133), (386, 374, 263, 362))
 # Lid distance divided by eye width of a normally open eye. ASSUMPTION, varies between people.
 OPEN_EYE_RATIO = 0.25
+
+# Corners of both eyes, in the order of PUPIL_LANDMARKS.
+EYE_CORNERS = ((33, 133), (263, 362))
+# ASSUMPTIONS about an average eye in millimetres. Calibration absorbs most of the difference to a real
+# one as long as the head stays still.
+EYE_RADIUS = 12.0  # center of the eyeball to the iris
+CORNER_TO_CENTER = 6.5  # how far the center lies behind the eye corners
+# MediaPipe computes the head pose for a camera with this vertical field of view.
+MEDIAPIPE_FIELD_OF_VIEW = 63.0
+
+
+class GazeModel(str, Enum):
+    """How gaze is computed from the landmarks."""
+
+    GAZETIMATION = "gazetimation"
+    HEAD_COMPENSATED = "head_compensated"
+
+    @property
+    def space(self) -> CoordinateSpace:
+        """Coordinate space of the result."""
+        if self is GazeModel.GAZETIMATION:
+            return CoordinateSpace.CAMERA_PX
+        return CoordinateSpace.CAMERA_MM
 
 
 class PoseFit(str, Enum):
@@ -125,6 +151,65 @@ def gazetimation_arrows(
     return pupils, np.array(gaze_points)
 
 
+def measure_face(
+    landmarks_px: FloatArray,
+    head_matrix: FloatArray,
+    frame_width: int,
+    frame_height: int,
+    arrow: FloatArray,
+) -> FaceMeasurement:
+    """Read head pose and eye position from the landmarks.
+
+    Args:
+        landmarks_px: Face landmarks in camera pixels, shape (478, 2).
+        head_matrix: MediaPipe's facial transformation matrix, shape (4, 4), in centimetres, with y up
+            and z towards the viewer.
+        frame_width: Width of the camera image, also used as focal length, as in gazetimation.
+        frame_height: Height of the camera image.
+        arrow: Gaze arrow of gazetimation, only passed on.
+    """
+    # From MediaPipe's axes to image axes: y down, z away from the camera.
+    rotation = np.diag([1.0, -1.0, -1.0]) @ head_matrix[:3, :3]
+    forward = rotation[:, 2]  # where the face points to
+    yaw = np.degrees(np.arctan2(forward[0], -forward[2]))
+    pitch = np.degrees(np.arcsin(np.clip(forward[1], -1, 1)))
+    roll = np.degrees(np.arctan2(rotation[1, 0], rotation[0, 0]))
+
+    # The same face size in the image means a longer distance for a longer focal length.
+    mediapipe_focal = frame_height / 2 / np.tan(np.radians(MEDIAPIPE_FIELD_OF_VIEW / 2))
+    depth = -head_matrix[2, 3] * 10 * frame_width / mediapipe_focal
+    corners = landmarks_px[np.array(EYE_CORNERS)].mean(axis=1)
+    irises = landmarks_px[list(PUPIL_LANDMARKS)]
+    mm_per_px = depth / frame_width
+    head_xy = (corners.mean(axis=0) - (frame_width / 2, frame_height / 2)) * mm_per_px
+    eye_xy = (irises - corners).mean(axis=0) * mm_per_px
+    values = (yaw, pitch, roll, *head_xy, depth, *eye_xy, *arrow)
+    return FaceMeasurement(*(float(value) for value in values))
+
+
+def head_compensated_gaze(face: FaceMeasurement) -> tuple[float, float]:
+    """Compute where the line of sight meets the plane through the camera, in millimetres.
+
+    The eye is a ball whose center lies behind the eye corners. When the head turns, the corners move
+    relative to that center, which looks like an eye movement. Here the center is computed from the head
+    pose, and the line from it through the iris is followed to the plane of the screen. The result is
+    therefore the same whether a person looks at a point with the eyes or by turning the head.
+    """
+    yaw, pitch = np.radians([face.head_yaw, face.head_pitch])
+    forward = np.array([np.sin(yaw) * np.cos(pitch), np.sin(pitch), -np.cos(yaw) * np.cos(pitch)])
+    center = np.array([face.head_x, face.head_y, face.head_z]) - CORNER_TO_CENTER * forward
+    # The iris is where the ray from the camera through its pixel first meets the ball.
+    ray = np.array([face.head_x + face.eye_x, face.head_y + face.eye_y, face.head_z])
+    ray = ray / np.linalg.norm(ray)
+    middle = ray @ center
+    depth = np.sqrt(max(middle**2 - center @ center + EYE_RADIUS**2, 0.0))
+    sight = (middle - depth) * ray - center
+    # A line of sight parallel to the screen would meet it nowhere. Limited to about 73 degrees.
+    steps = center[2] / max(-sight[2], 0.3 * EYE_RADIUS)
+    x, y = center[:2] + steps * sight[:2]
+    return float(x), float(y)
+
+
 def eye_openness(landmarks_px: FloatArray) -> float:
     """Return how far the eyes are open, from 0 (closed) to 1 (normally open or wider).
 
@@ -140,19 +225,28 @@ def eye_openness(landmarks_px: FloatArray) -> float:
 
 
 class FaceLandmarkGazeEstimator:
-    """MediaPipe face landmarks followed by gazetimation's gaze calculation.
+    """MediaPipe face landmarks followed by one of the two gaze calculations.
 
-    The gaze is the mean over both eyes of the arrow from pupil to gaze point, in camera pixels.
-    ``confidence`` is ``eye_openness``.
+    ``GAZETIMATION`` gives the mean over both eyes of the arrow from pupil to gaze point, in camera
+    pixels, ``HEAD_COMPENSATED`` a point in millimetres. ``confidence`` is ``eye_openness``.
 
     Args:
         model_path: MediaPipe's ``face_landmarker.task``.
         min_openness: Below this openness the eyes count as closed and the sample as lost.
-        pose_fit: How the face model is fitted to the landmarks.
+        pose_fit: How gazetimation's face model is fitted to the landmarks.
+        gaze_model: Which calculation gives the gaze.
+
+    Attributes:
+        landmarks_px: Landmarks of the latest frame, or None without a face.
+        face: Head pose and eye position of the latest frame, or None without usable eyes.
     """
 
     def __init__(
-        self, model_path: Path, min_openness: float, pose_fit: PoseFit = PoseFit.LEAST_SQUARES
+        self,
+        model_path: Path,
+        min_openness: float,
+        pose_fit: PoseFit = PoseFit.LEAST_SQUARES,
+        gaze_model: GazeModel = GazeModel.HEAD_COMPENSATED,
     ) -> None:
         if not model_path.is_file():
             raise FileNotFoundError(
@@ -165,10 +259,13 @@ class FaceLandmarkGazeEstimator:
             base_options=mediapipe.tasks.BaseOptions(model_asset_path=str(model_path)),
             running_mode=vision.RunningMode.VIDEO,
             num_faces=1,
+            output_facial_transformation_matrixes=True,
         )
         self.min_openness = min_openness
         self.pose_fit = pose_fit
+        self.gaze_model = gaze_model
         self.landmarks_px: FloatArray | None = None
+        self.face: FaceMeasurement | None = None
         self._mediapipe = mediapipe
         self._landmarker: Any = vision.FaceLandmarker.create_from_options(options)
         self._last_ms = -1
@@ -178,33 +275,42 @@ class FaceLandmarkGazeEstimator:
         self._landmarker.close()
 
     def estimate(self, frame: Frame) -> GazeSample:
-        landmarks = self._find_landmarks(frame)
-        self.landmarks_px = landmarks
-        lost = GazeSample.lost(frame.frame_id, frame.timestamp_s, CoordinateSpace.CAMERA_PX)
-        if landmarks is None:
-            return lost
-        openness = eye_openness(landmarks)
+        self.landmarks_px, head_matrix = self._find_face(frame)
+        self.face = None
+        space = self.gaze_model.space
+        if self.landmarks_px is None or head_matrix is None:
+            return GazeSample.lost(frame.frame_id, frame.timestamp_s, space)
+        openness = eye_openness(self.landmarks_px)
+        lost = GazeSample.lost(frame.frame_id, frame.timestamp_s, space, openness)
         height, width = frame.image.shape[:2]
-        result = gazetimation_arrows(landmarks, width, height, self.pose_fit)
-        if openness < self.min_openness or result is None:
-            return GazeSample.lost(lost.frame_id, lost.timestamp_s, lost.space, openness)
-        pupils, gaze_points = result
-        x, y = (gaze_points - pupils).mean(axis=0)
-        if not np.isfinite([x, y]).all():
+        arrows = gazetimation_arrows(self.landmarks_px, width, height, self.pose_fit)
+        if arrows is None:
+            # Only possible with PoseFit.LIBRARY. The other calculation does not need the arrow.
+            arrow = np.full(2, np.nan)
+        else:
+            arrow = (arrows[1] - arrows[0]).mean(axis=0)
+        self.face = measure_face(self.landmarks_px, head_matrix, width, height, arrow)
+        if self.gaze_model is GazeModel.GAZETIMATION:
+            x, y = arrow
+        else:
+            x, y = head_compensated_gaze(self.face)
+        if openness < self.min_openness or not np.isfinite([x, y]).all():
             return lost
         return GazeSample(
-            frame.frame_id, frame.timestamp_s, float(x), float(y), lost.space, openness, True
+            frame.frame_id, frame.timestamp_s, float(x), float(y), space, openness, True
         )
 
-    def _find_landmarks(self, frame: Frame) -> FloatArray | None:
+    def _find_face(self, frame: Frame) -> tuple[FloatArray | None, FloatArray | None]:
+        """Return the landmarks in camera pixels and the head matrix."""
         import cv2
 
         rgb = cv2.cvtColor(frame.image, cv2.COLOR_BGR2RGB)
         image = self._mediapipe.Image(image_format=self._mediapipe.ImageFormat.SRGB, data=rgb)
         # MediaPipe requires strictly increasing milliseconds.
         self._last_ms = max(self._last_ms + 1, round(frame.timestamp_s * 1000))
-        faces = self._landmarker.detect_for_video(image, self._last_ms).face_landmarks
-        if not faces:
-            return None
+        result = self._landmarker.detect_for_video(image, self._last_ms)
+        if not result.face_landmarks or not result.facial_transformation_matrixes:
+            return None, None
         height, width = frame.image.shape[:2]
-        return np.array([(point.x * width, point.y * height) for point in faces[0]])
+        points = [(point.x * width, point.y * height) for point in result.face_landmarks[0]]
+        return np.array(points), np.asarray(result.facial_transformation_matrixes[0], np.float64)

@@ -2,19 +2,25 @@ import json
 import sys
 import threading
 import time
+from dataclasses import replace
 
 import numpy as np
 import pytest
 
 from src.config import PROJECT_ROOT
-from src.contracts import CoordinateSpace, GazeSample
+from src.contracts import CoordinateSpace, FaceMeasurement, GazeSample
 from src.eye_tracking.cameras import CameraInfo, list_cameras, select_camera
 from src.eye_tracking.feeds import SimulatedFeed, WebcamFeed
 from src.eye_tracking.gaze_estimation import (
+    CORNER_TO_CENTER,
+    EYE_RADIUS,
+    MEDIAPIPE_FIELD_OF_VIEW,
     FaceLandmarkGazeEstimator,
     PoseFit,
     eye_openness,
     gazetimation_arrows,
+    head_compensated_gaze,
+    measure_face,
 )
 from src.eye_tracking.webcam import MAX_FAILED_READS, CameraError, Frame, Webcam
 
@@ -175,6 +181,7 @@ def test_macos_lists_its_cameras_in_opencvs_order():
 
 class FakeEstimator:
     landmarks_px = None
+    face = FaceMeasurement(*range(10))
     closed = False
 
     def estimate(self, frame: Frame) -> GazeSample:
@@ -190,7 +197,9 @@ def test_webcam_feed_delivers_all_samples_and_then_the_camera_error():
     estimator = FakeEstimator()
     feed = WebcamFeed(webcam(FakeCapture([IMAGE] * 5)), estimator)
     feed._thread.join(timeout=5)
-    assert [o.sample.frame_id for o in feed.poll()] == [0, 1, 2, 3, 4]
+    observations = feed.poll()
+    assert [o.sample.frame_id for o in observations] == [0, 1, 2, 3, 4]
+    assert all(o.face is FakeEstimator.face for o in observations)
     with pytest.raises(CameraError, match="disconnected"):
         feed.poll()
     assert feed.preview.shape == (135, 240, 3)
@@ -287,6 +296,73 @@ def test_least_squares_gaze_follows_the_iris(axis):
         pupils, gaze = gazetimation_arrows(moved, *data["frame_size"], PoseFit.LEAST_SQUARES)
         arrows.append((gaze - pupils).mean(axis=0)[axis])
     assert np.all(np.diff(arrows) > 0)
+
+
+def looking_at(target_mm, yaw=0.0, pitch=0.0, position=(0.0, 0.0, 550.0)):
+    """Landmarks and head matrix of a head whose eyes look at a point in the plane of the camera.
+
+    All in image axes: x right, y down, z away from the camera. Angles in degrees, lengths in mm.
+    """
+    width, height = 1280, 720
+    a, b = np.radians([yaw, pitch])
+    turn = np.array([[np.cos(a), 0, -np.sin(a)], [0, 1, 0], [np.sin(a), 0, np.cos(a)]])
+    nod = np.array([[1, 0, 0], [0, np.cos(b), -np.sin(b)], [0, np.sin(b), np.cos(b)]])
+    rotation = turn @ nod
+    landmarks = np.zeros((478, 2))
+
+    def place(index, point):
+        landmarks[index] = point[:2] / point[2] * width + (width / 2, height / 2)
+
+    for iris, corners, side in ((468, (33, 133), -31.0), (473, (263, 362), 31.0)):
+        center = rotation @ (side, 0, CORNER_TO_CENTER) + position
+        sight = np.array([*target_mm, 0.0]) - center
+        place(iris, center + EYE_RADIUS * sight / np.linalg.norm(sight))
+        for corner, shift in zip(corners, (-14.0, 14.0)):
+            place(corner, rotation @ (side + shift, 0, 0) + position)
+    matrix = np.eye(4)
+    flip = np.diag([1.0, -1.0, -1.0])
+    matrix[:3, :3] = flip @ rotation @ flip
+    focal = height / 2 / np.tan(np.radians(MEDIAPIPE_FIELD_OF_VIEW / 2))
+    matrix[2, 3] = -position[2] / 10 * focal / width
+    return measure_face(landmarks, matrix, width, height, np.zeros(2))
+
+
+def test_head_pose_is_read_in_degrees_and_millimetres():
+    face = looking_at((0, 100), yaw=8, pitch=-5, position=(30.0, -20.0, 600.0))
+    assert (face.head_yaw, face.head_pitch) == (pytest.approx(8), pytest.approx(-5))
+    assert (face.head_x, face.head_y) == (pytest.approx(30, abs=1), pytest.approx(-20, abs=1))
+    assert face.head_z == pytest.approx(600)
+
+
+@pytest.mark.parametrize("target", [(0, 97), (-115, 26), (115, 26), (-115, 169), (115, 169)])
+@pytest.mark.parametrize(
+    "head",
+    [
+        {},
+        {"yaw": 6},
+        {"yaw": -6},
+        {"pitch": 6},
+        {"pitch": -6},
+        {"position": (25.0, 15.0, 550.0)},
+        {"position": (0.0, 0.0, 480.0)},
+    ],
+)
+def test_head_compensated_gaze_hits_the_target_whatever_the_head_does(target, head):
+    x, y = head_compensated_gaze(looking_at(target, **head))
+    assert (x, y) == (pytest.approx(target[0], abs=4), pytest.approx(target[1], abs=4))
+
+
+def test_ignoring_the_head_would_miss_the_target():
+    """The same eyes with the head pose set to zero, to show that the correction does the work."""
+    face = looking_at((0, 97), pitch=6)
+    _, corrected = head_compensated_gaze(face)
+    _, uncorrected = head_compensated_gaze(replace(face, head_pitch=0.0, head_yaw=0.0))
+    assert abs(corrected - 97) < 2 < 20 < abs(uncorrected - 97)
+
+
+def test_extreme_eye_positions_stay_finite():
+    face = FaceMeasurement(80, 80, 0, 0, 0, 500, 30, 30, 0, 0)
+    assert np.isfinite(head_compensated_gaze(face)).all()
 
 
 def test_library_fit_can_fail_where_least_squares_does_not():

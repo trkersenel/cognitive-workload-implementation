@@ -37,8 +37,10 @@ class WorkloadLevel(IntEnum):
 class CoordinateSpace(str, Enum):
     """Where gaze coordinates live. Keeps camera pixels from being used as screen positions.
 
-    * ``CAMERA_PX``: pixels of the camera image. Live gaze starts here, as the arrow from the pupil
-      to the projected gaze point. It is a direction, not a position on the screen.
+    * ``CAMERA_PX``: pixels of the camera image. gazetimation's gaze starts here, as the arrow from
+      the pupil to the projected gaze point. It is a direction, not a position on the screen.
+    * ``CAMERA_MM``: millimetres in the plane through the camera, which is roughly the plane of the
+      screen. Head-compensated gaze starts here. Scale and offset are unknown before calibration.
     * ``NORMALIZED``: fractions of the screen. (0, 0) is the top left and (1, 1) the bottom right.
       Calibration converts live gaze to this space.
     * ``SCREEN_PX``: pixels of the dataset's screen (1680 x 1050), the space the models expect.
@@ -47,6 +49,10 @@ class CoordinateSpace(str, Enum):
     SCREEN_PX = "screen_px"
     NORMALIZED = "normalized"
     CAMERA_PX = "camera_px"
+    CAMERA_MM = "camera_mm"
+
+
+UNCALIBRATED_SPACES = (CoordinateSpace.CAMERA_PX, CoordinateSpace.CAMERA_MM)
 
 
 @dataclass(frozen=True, eq=False)
@@ -150,6 +156,34 @@ class GazeSample:
             "confidence": self.confidence,
             "tracking_valid": self.valid,
         }
+
+
+@dataclass(frozen=True)
+class FaceMeasurement:
+    """Head pose and eye position behind one gaze sample, before any calibration.
+
+    It is recorded with every sample, so that errors can be traced to the head or to the eyes, and both
+    gaze calculations can be repeated later without a new recording.
+
+    Attributes:
+        head_yaw, head_pitch, head_roll: Rotation of the head in degrees. Yaw grows when the face
+            turns to the right of the image, pitch when it turns down.
+        head_x, head_y, head_z: Point between the eyes in millimetres, seen from the camera: right and
+            down in the image, and away from the camera. The scale is approximate.
+        eye_x, eye_y: Iris relative to the middle of the eye corners, mean of both eyes, millimetres.
+        arrow_x, arrow_y: Gaze arrow of gazetimation in camera pixels.
+    """
+
+    head_yaw: float
+    head_pitch: float
+    head_roll: float
+    head_x: float
+    head_y: float
+    head_z: float
+    eye_x: float
+    eye_y: float
+    arrow_x: float
+    arrow_y: float
 
 
 @dataclass(frozen=True)

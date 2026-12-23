@@ -2,13 +2,13 @@
 
 Three coordinate systems are involved (``CoordinateSpace``):
 
-* ``CAMERA_PX``: the gaze arrow in the camera image, in camera pixels. x grows to the right of the
-  image, which is the left side of the person, so the screen's x axis appears mirrored.
+* ``CAMERA_MM`` or ``CAMERA_PX``: uncalibrated gaze, depending on the gaze calculation. x grows to the
+  right of the image, which is the left side of the person, so the screen's x axis appears mirrored.
 * ``NORMALIZED``: fractions of the screen, (0, 0) top left, (1, 1) bottom right.
 * ``SCREEN_PX``: the pixels of the dataset's screen, obtained by multiplying with its size.
 
 Neither gazetimation nor the paper offers a calibration. This one shows points at known positions and
-fits a polynomial from ``CAMERA_PX`` to ``NORMALIZED``. Its quality is measured on other points, which
+fits a polynomial from uncalibrated gaze to ``NORMALIZED``. Its quality is measured on other points, which
 the fit never sees.
 """
 
@@ -21,7 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
-from src.contracts import CoordinateSpace, FloatArray, GazeSample
+from src.contracts import UNCALIBRATED_SPACES, CoordinateSpace, FloatArray, GazeSample
 
 DEGREES = (1, 2)  # affine (3 coefficients per axis) and quadratic (6)
 
@@ -36,7 +36,7 @@ class CalibrationPoint:
 
     Attributes:
         screen_xy: The position as screen fractions.
-        camera_xy: Valid gaze samples in camera pixels, shape (n, 2).
+        camera_xy: Valid uncalibrated gaze samples, shape (n, 2).
     """
 
     screen_xy: tuple[float, float]
@@ -74,7 +74,7 @@ def _terms(scaled_xy: FloatArray, degree: int) -> FloatArray:
 
 
 class ScreenCalibration:
-    """Polynomial mapping from gaze in camera pixels to screen fractions."""
+    """Polynomial mapping from uncalibrated gaze to screen fractions."""
 
     def __init__(self) -> None:
         self.degree: int | None = None
@@ -119,9 +119,9 @@ class ScreenCalibration:
         return _terms(scaled, self.degree) @ self._coefficients
 
     def transform(self, sample: GazeSample) -> GazeSample:
-        """Convert a sample from camera pixels to screen fractions. Lost samples stay lost."""
-        if sample.space is not CoordinateSpace.CAMERA_PX:
-            raise ValueError(f"Expected gaze in camera pixels, got {sample.space.value}")
+        """Convert an uncalibrated sample to screen fractions. Lost samples stay lost."""
+        if sample.space not in UNCALIBRATED_SPACES:
+            raise ValueError(f"Expected uncalibrated gaze, got {sample.space.value}")
         if not sample.valid:
             return replace(sample, space=CoordinateSpace.NORMALIZED)
         x, y = self.to_screen(np.array([[sample.x, sample.y]]))[0]
@@ -187,6 +187,19 @@ def measure_quality(
         accuracy_mm=accuracy_mm,
         accuracy_deg=float(np.degrees(np.arctan2(accuracy_mm, viewing_distance_mm))),
         n_points=len(usable),
+    )
+
+
+def find_calibration_objection(quality: CalibrationQuality, max_error_deg: float) -> str:
+    """Return why a calibration is too poor for workload estimates, or an empty string.
+
+    A large error means that the measured gaze depends on something else than the eyes, such as the head.
+    The workload models would take those movements for unsteady pursuit.
+    """
+    if quality.accuracy_deg <= max_error_deg:
+        return ""
+    return (
+        f"calibration error {quality.accuracy_deg:.1f} degrees, the limit is {max_error_deg:.1f}"
     )
 
 

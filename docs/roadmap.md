@@ -16,7 +16,7 @@
 
 | Milestone | Result |
 |---|---|
-| M5. Webcam gaze | Capture, gaze estimation and calibration work with a portrait and with simulated gaze. Gaze error and tracking with a real person are not measured yet |
+| M5. Webcam gaze | Runs at 30 frames per second with a real camera. The first calibration with a person had an error of 58 mm, too much for any estimate. Head compensation was added afterwards and is not confirmed yet |
 | M6. Real-time application | 30 frames per second, 0.8 ms per decision. Going from whole trials at 250 Hz to 8 s windows at 30 Hz lowers the Kalman model's MCC from 0.30 to 0.22 |
 
 [Webcam application](webcam.md) has the details. `gazetimation` was ported instead of installed, because it does
@@ -24,7 +24,7 @@ not run with current packages.
 
 ## Open
 
-- Run `camera-check` and `realtime` with a real person, then add the measured figures to the report.
+- Repeat `realtime` with a person to see whether the head compensation lowers the calibration error.
 - Ask the authors about segment length, trial decision and the origin of the thresholds
   ([list](results.md#still-unresolved)).
 - Record sessions with a real secondary task (`--n-back`). Only labelled webcam data can show whether the models

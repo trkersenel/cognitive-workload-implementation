@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import csv
 import json
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass, fields
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -27,6 +27,7 @@ import pandas as pd
 from src.config import Config
 from src.contracts import (
     CoordinateSpace,
+    FaceMeasurement,
     GazeSample,
     GazeSegment,
     TargetSpeed,
@@ -52,6 +53,16 @@ COLUMNS = {
         "confidence",
         "gaze_latency_ms",
         "output_latency_ms",
+        "head_yaw",
+        "head_pitch",
+        "head_roll",
+        "head_x",
+        "head_y",
+        "head_z",
+        "eye_x",
+        "eye_y",
+        "arrow_x",
+        "arrow_y",
     ),
     "stimulus": ("trial_id", "timestamp_s", "target_x", "target_y"),
     "predictions": (
@@ -66,6 +77,7 @@ COLUMNS = {
         "output_latency_ms",
     ),
 }
+FACE_COLUMNS = tuple(field.name for field in fields(FaceMeasurement))
 # Trial ids of samples outside a trial.
 CALIBRATION, VALIDATION = "calibration", "validation"
 
@@ -119,6 +131,7 @@ class SessionWriter:
         target: tuple[float, float],
         gaze_latency_s: float,
         output_latency_s: float,
+        face: FaceMeasurement | None = None,
     ) -> None:
         """Append a camera frame. ``screen`` is None before the calibration exists."""
         gaze = (np.nan, np.nan) if screen is None else (screen.x, screen.y)
@@ -135,6 +148,7 @@ class SessionWriter:
             camera.confidence,
             gaze_latency_s * 1000,
             output_latency_s * 1000,
+            *([np.nan] * len(FACE_COLUMNS) if face is None else astuple(face)),
         )
 
     def write_decision(
@@ -187,6 +201,8 @@ def read_session(folder: Path) -> Session:
                 keep_default_na=True,
                 float_precision="round_trip",
             )
+            if name == "samples" and tuple(table.columns) == columns[: -len(FACE_COLUMNS)]:
+                table = table.reindex(columns=columns)  # recorded before the head pose was added
             if tuple(table.columns) != columns:
                 raise SessionError(f"{folder / name}.csv has unexpected columns")
             tables[name] = table
@@ -214,7 +230,9 @@ def replay(session: Session, live_models: Path) -> pd.DataFrame:
         The decisions in the format of ``predictions.csv``, without the timing columns.
     """
     config = session_config(session)
-    models = load_live_models(live_models, config, session.info["calibration"]["sample_noise"])
+    calibration = session.info["calibration"]
+    objection = calibration.get("objection", "")
+    models = load_live_models(live_models, config, calibration["sample_noise"], objection)
     monitor = WorkloadMonitor(models, config)
     onset_s = config.get("preprocessing.discard_onset_s")
     rows = []

@@ -6,7 +6,8 @@ A Python reproduction of the methods in
 movement less smooth. The paper classifies workload as low or high from that deviation.
 
 > **Status:** The offline reproduction (Phase 2A) and the webcam application (Phase 2B) are implemented. The
-> webcam application has been tested with simulated gaze, not yet with a real person.
+> webcam application runs in real time, but its gaze was too inaccurate in the first test with a person. A
+> correction for head movements has been added and still has to be tested.
 
 ## Results
 

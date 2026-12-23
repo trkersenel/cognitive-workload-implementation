@@ -9,7 +9,7 @@ import pytest
 import src.app
 import src.recording
 from src.app import SessionCancelled, SessionRunner, TrialPlan
-from src.contracts import CoordinateSpace, GazeSample, TargetSpeed, WorkloadLevel
+from src.contracts import CoordinateSpace, FaceMeasurement, GazeSample, TargetSpeed, WorkloadLevel
 from src.data.preprocessing import resample, sliding_windows, smooth_gaze
 from src.evaluation import live_models
 from src.evaluation.live_models import (
@@ -358,8 +358,13 @@ class FakeClock:
 
 @pytest.fixture
 def run_session(tmp_path, short_config, trained, monkeypatch):
+    def fake_loader(folder, config, sample_noise, objection=""):
+        if objection:
+            return [LiveModel(m.name, None, None, objection) for m in trained]
+        return trained
+
     for module in (src.app, src.recording):
-        monkeypatch.setattr(module, "load_live_models", lambda *_: trained)
+        monkeypatch.setattr(module, "load_live_models", fake_loader)
 
     def run(plans, feed_options=None, feed=None, quit_after=None, reuse=False, name="rec", clock=None):
         clock = clock or FakeClock()
@@ -461,6 +466,39 @@ def test_session_survives_quitting_and_camera_loss_with_files_closed(
     with pytest.raises(CameraError):
         run_session([plan(short_config)], feed=BrokenFeed(lambda: 0.0), name="broken")
     assert (next((tmp_path / "broken").iterdir()) / "session.json").is_file()
+
+
+def test_poor_calibration_blocks_all_estimates(run_session, short_config, tmp_path):
+    """The gaze moves with something else than the target, as it did in the first real recording."""
+
+    class Wandering(SimulatedFeed):
+        def _sample(self, time_s):
+            s = super()._sample(time_s)
+            return replace(s, x=s.x + 50 * np.sin(1.3 * time_s), y=s.y + 30 * np.cos(0.7 * time_s))
+
+    clock = FakeClock()
+    session = run_session([plan(short_config)], feed=Wandering(clock), clock=clock)
+    assert session.info["calibration"]["accuracy_deg"] > 3
+    assert "limit is 3.0" in session.info["calibration"]["objection"]
+    assert len(session.predictions) > 0 and session.predictions["level"].isna().all()
+    assert set(session.predictions["indicator"]) == {"uncertain"}
+    assert session.predictions["reason"].str.contains("calibration error").all()
+    assert count_differences(session.predictions, replay_session(session, tmp_path)) == 0
+
+
+def test_head_pose_is_recorded_and_older_recordings_stay_readable(tmp_path):
+    face = FaceMeasurement(*np.arange(10.0))
+    with SessionWriter(tmp_path) as writer:
+        writer.write_sample("1", sample(1.0), sample(1.0), (0.5, 0.5), 0.01, 0.02, face)
+        writer.write_sample("1", sample(2.0), sample(2.0), (0.5, 0.5), 0.01, 0.02)
+    rows = read_session(writer.folder).samples
+    assert rows.loc[0, "head_yaw":"arrow_y"].tolist() == list(range(10))
+    assert rows.loc[1, "head_yaw":"arrow_y"].isna().all()
+
+    old = rows.drop(columns=list(src.recording.FACE_COLUMNS))
+    old.to_csv(writer.folder / "samples.csv", index=False)
+    rows = read_session(writer.folder).samples
+    assert rows["head_yaw"].isna().all() and rows["camera_x"].notna().all()
 
 
 def test_frozen_camera_turns_the_indicator_gray(run_session, short_config, monkeypatch):

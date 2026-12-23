@@ -17,7 +17,7 @@ from typing import Any, Protocol
 import numpy as np
 from numpy.typing import NDArray
 
-from src.contracts import CoordinateSpace, FloatArray, GazeSample
+from src.contracts import CoordinateSpace, FaceMeasurement, FloatArray, GazeSample
 from src.eye_tracking.gaze_estimation import PUPIL_LANDMARKS, FaceLandmarkGazeEstimator
 from src.eye_tracking.webcam import Frame, Webcam
 
@@ -30,10 +30,11 @@ CLOSE_TIMEOUT_S = 5.0  # OpenCV gives up a read after one second
 
 @dataclass(frozen=True)
 class Observation:
-    """A gaze sample in camera pixels and the time it took to compute it from the frame."""
+    """An uncalibrated gaze sample, the time it took to compute it, and the face behind it."""
 
     sample: GazeSample
     gaze_latency_s: float
+    face: FaceMeasurement | None = None
 
 
 class GazeFeed(Protocol):
@@ -102,7 +103,8 @@ class WebcamFeed:
         try:
             for frame in self._webcam.frames():
                 sample = self._estimator.estimate(frame)
-                observation = Observation(sample, self._clock() - frame.timestamp_s)
+                latency = self._clock() - frame.timestamp_s
+                observation = Observation(sample, latency, self._estimator.face)
                 with self._lock:
                     self._waiting.append(observation)
                     if len(self._waiting) > MAX_WAITING_SAMPLES:
