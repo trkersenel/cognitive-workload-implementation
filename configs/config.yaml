@@ -97,7 +97,8 @@ stimulus:                             # measured in the target files of the data
   duration_s: 26.0                    # [K]
 
 webcam:
-  device_index: 0                     # [X]
+  camera: built_in                    # [X] or part of a camera's name. Numbers are unsafe: they
+                                      # change when a phone connects
   frame_size_px: [1280, 720]          # [X] twice the eye size of 640 x 480 at the same speed
   target_fps: 30                      # [P]
   face_model: models/face_landmarker.task   # filled by: python3.13 -m src.main download-face-model

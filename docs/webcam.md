@@ -29,6 +29,10 @@ python3.13 -m src.main realtime              # calibration and one circular tria
 macOS asks for camera access the first time. If it does not, allow the terminal app under System Settings >
 Privacy & Security > Camera and restart it.
 
+**Which camera?** The Mac's built-in one. An iPhone nearby also appears as a camera and can take over OpenCV's
+number 0, so the application selects by type and not by number. `camera-check` prints the name of the camera it
+uses. To use another one, set `webcam.camera` to a part of its name.
+
 | Option of `realtime` | Effect |
 |---|---|
 | `--trajectories circular rectangular sinusoidal` | Trials to run, in this order |
@@ -64,7 +68,8 @@ flowchart LR
 ```
 
 **Two threads.** Reading a frame blocks for up to 33 ms. With a single thread the target would only move at the
-camera's rate. The queue between the threads holds gaze samples, never images.
+camera's rate. The queue between the threads holds gaze samples, never images. Only the camera thread releases
+the camera: doing that during a read crashes OpenCV.
 
 **Coordinates.** Four systems occur, and each `GazeSample` states its own:
 
@@ -83,8 +88,8 @@ is shown with the models it permits, and can be accepted or repeated.
 image and interpolated at the time of each gaze sample. It is never extrapolated, and unknown if the display
 stood still for more than 0.1 s.
 
-**Windows.** 8 s long, moved by 1 s. Blinks are interpolated. The indicator turns gray if the eyes are lost for
-more than 0.5 s, if fewer than 80% of a window are valid, if the features lie outside the range of the training
+**Windows.** 8 s long, moved by 1 s. Blinks are interpolated. The indicator turns gray if the camera or the
+eyes are lost for more than 0.5 s, if fewer than 80% of a window are valid, if the features lie outside the range of the training
 data, or if the votes are tied.
 
 **Recording.** Each session has a folder with `session.json` (settings, calibration, models), `samples.csv`,

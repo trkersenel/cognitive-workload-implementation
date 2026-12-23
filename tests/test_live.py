@@ -361,8 +361,8 @@ def run_session(tmp_path, short_config, trained, monkeypatch):
     for module in (src.app, src.recording):
         monkeypatch.setattr(module, "load_live_models", lambda *_: trained)
 
-    def run(plans, feed_options=None, feed=None, quit_after=None, reuse=False, name="rec"):
-        clock = FakeClock()
+    def run(plans, feed_options=None, feed=None, quit_after=None, reuse=False, name="rec", clock=None):
+        clock = clock or FakeClock()
         source = feed or SimulatedFeed(clock, **(feed_options or {}))
         with SessionWriter(tmp_path / name) as writer:
             SessionRunner(
@@ -461,6 +461,32 @@ def test_session_survives_quitting_and_camera_loss_with_files_closed(
     with pytest.raises(CameraError):
         run_session([plan(short_config)], feed=BrokenFeed(lambda: 0.0), name="broken")
     assert (next((tmp_path / "broken").iterdir()) / "session.json").is_file()
+
+
+def test_frozen_camera_turns_the_indicator_gray(run_session, short_config, monkeypatch):
+    """Without samples the monitor is not called, so it would keep showing its last answer."""
+    views = []
+    monkeypatch.setattr(
+        src.app, "draw_trial", lambda _, view: views.append((view.indicator, view.reason, view.fps))
+    )
+
+    class Freezing(SimulatedFeed):
+        def poll(self):
+            observations = super().poll()
+            return [] if len(views) > 360 else observations  # after 6 of 9 s
+
+    clock = FakeClock()
+    run_session([plan(short_config, duration=9)], feed=Freezing(clock), clock=clock)
+    assert views[355][0] is not Indicator.UNCERTAIN
+    assert views[-1] == (Indicator.UNCERTAIN, "no images from the camera", 0.0)
+
+
+def test_finished_parts_are_on_disk_before_the_session_ends(tmp_path):
+    with SessionWriter(tmp_path) as writer:
+        writer.write("stimulus", "1", 0.0, 0.5, 0.5)
+        writer.save()
+        assert "0.5" in (writer.folder / "stimulus.csv").read_text()
+        assert (writer.folder / "session.json").is_file()
 
 
 def test_no_video_is_recorded_by_default(config, run_session, short_config):

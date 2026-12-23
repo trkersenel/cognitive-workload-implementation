@@ -30,7 +30,7 @@ from src.eye_tracking.calibration import (
 )
 from src.eye_tracking.feeds import GazeFeed, Observation
 from src.performance import ResourceMeter
-from src.realtime import MonitorState, WorkloadMonitor
+from src.realtime import Indicator, MonitorState, WorkloadMonitor
 from src.recording import CALIBRATION, VALIDATION, SessionWriter
 from src.stimulus import Stimulus
 from src.synchronization import TargetTrack
@@ -51,6 +51,7 @@ logger = logging.getLogger(__name__)
 NO_TARGET = (float("nan"), float("nan"))
 TRAIL_SAMPLES = 45
 RECENT_SAMPLES = 90
+STALLED_AFTER_S = 1.0
 
 
 class SessionCancelled(Exception):
@@ -157,10 +158,14 @@ class SessionRunner:
 
     def _camera_status(self) -> tuple[float, float]:
         """Return frame rate and share of valid samples over the last three seconds."""
-        if len(self._recent) < 3:
+        if len(self._recent) < 3 or self._silence_s() > STALLED_AFTER_S:
             return 0.0, 0.0
         span = self._recent[-1].timestamp_s - self._recent[0].timestamp_s
         return (len(self._recent) - 1) / span, sum(s.valid for s in self._recent) / len(self._recent)
+
+    def _silence_s(self) -> float:
+        """Return the time since the last camera frame."""
+        return self._clock() - self._recent[-1].timestamp_s if self._recent else float("inf")
 
     def _pause(self, lines: Sequence[str], keys: Sequence[int] = (KEY_SPACE,)) -> int:
         """Show a message until one of the keys is pressed."""
@@ -175,7 +180,8 @@ class SessionRunner:
                 return key
 
     def _welcome(self) -> None:
-        source = "Webcam" if self.feed.source == "webcam" else "SIMULATED GAZE - NOT A PERSON"
+        camera = self.feed.describe().get("camera")
+        source = camera if self.feed.source == "webcam" else "SIMULATED GAZE - NOT A PERSON"
         self._pause(
             [
                 "Cognitive workload from eye movements",
@@ -192,7 +198,7 @@ class SessionRunner:
         return {
             "source": self.feed.source,
             "screen_px": list(self.screen.size_px),
-            "device_index": self.config.get("webcam.device_index"),
+            "camera": self.feed.describe().get("camera"),
             "frame_size_px": self.config.get("webcam.frame_size_px"),
             "pose_fit": self.config.get("webcam.pose_fit"),
         }
@@ -231,6 +237,7 @@ class SessionRunner:
             }
             for model in self.models
         }
+        self.writer.save()
 
     def _load_models(self) -> list[LiveModel]:
         return load_live_models(self._live_models, self.config, self.quality.sample_noise)
@@ -320,6 +327,7 @@ class SessionRunner:
         self.feed.look_at(position)
         state = MonitorState(view.indicator, "collecting data")
         last = started
+        max_silence_s = self.config.get("realtime.max_gap_s")
         while (now := self._clock()) - started < plan.duration_s:
             x, y = position(now)
             view.target = (float(x), float(y))
@@ -327,6 +335,10 @@ class SessionRunner:
             view.preview = self.feed.preview
             view.fps, view.valid_share = self._camera_status()
             view.indicator, view.reason = state.indicator, state.reason
+            if self._silence_s() > max_silence_s:
+                # Without new samples the monitor would keep showing its last answer.
+                view.indicator, view.reason = Indicator.UNCERTAIN, "no images from the camera"
+                view.tracking, view.gaze = False, None
             draw_trial(self._canvas, view)
             self._show()
             track.add(now, *view.target)
@@ -370,6 +382,7 @@ class SessionRunner:
             started,
             last,
         )
+        self.writer.save()
 
 
 def _evidence(model: LiveModel) -> str:

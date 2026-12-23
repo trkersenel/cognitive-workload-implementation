@@ -94,12 +94,14 @@ class SessionWriter:
         return self
 
     def __exit__(self, *exc_info: Any) -> None:
+        self.save()
         for file in self._files.values():
             file.close()
-        self.save_info()
 
-    def save_info(self) -> None:
-        """Write ``session.json``."""
+    def save(self) -> None:
+        """Write everything to disk, so that a crash later in the session cannot lose it."""
+        for file in self._files.values():
+            file.flush()
         content = json.dumps(self.info, indent=2, default=_plain)
         (self.folder / "session.json").write_text(content, encoding="utf-8")
 

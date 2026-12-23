@@ -141,7 +141,7 @@ def open_webcam(config: Config, video_path: Path | None = None) -> WebcamFeed:
         PoseFit(config.get("webcam.pose_fit")),
     )
     size = tuple(config.get("webcam.frame_size_px"))
-    webcam = Webcam(config.get("webcam.device_index"), size, config.get("webcam.target_fps"))
+    webcam = Webcam(config.get("webcam.camera"), size, config.get("webcam.target_fps"))
     return WebcamFeed(webcam, estimator, video_path=video_path)
 
 
@@ -150,7 +150,8 @@ def camera_check(config: Config, seconds: float) -> None:
     feed = open_webcam(config)
     observations = []
     try:
-        print(f"Camera on for {seconds:.0f} seconds. Look at the screen. Nothing is recorded.")
+        name = feed.describe()["camera"]
+        print(f"{name} is on for {seconds:.0f} seconds. Look at the screen. Nothing is recorded.")
         meter = ResourceMeter()
         end = time.perf_counter() + seconds
         while time.perf_counter() < end:

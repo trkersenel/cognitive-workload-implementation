@@ -1,10 +1,14 @@
 import json
+import sys
+import threading
+import time
 
 import numpy as np
 import pytest
 
 from src.config import PROJECT_ROOT
 from src.contracts import CoordinateSpace, GazeSample
+from src.eye_tracking.cameras import CameraInfo, list_cameras, select_camera
 from src.eye_tracking.feeds import SimulatedFeed, WebcamFeed
 from src.eye_tracking.gaze_estimation import (
     FaceLandmarkGazeEstimator,
@@ -39,18 +43,18 @@ class FakeCapture:
         self.released = True
 
 
-def webcam(*captures, ticks=None):
+def webcam(*captures, ticks=None, find_cameras=lambda: [], camera=0):
     waiting = list(captures)
     counter = iter(ticks or range(10**6))
-    camera = Webcam(
-        0,
+    return Webcam(
+        camera,
         (64, 48),
         30,
         open_capture=lambda _: waiting.pop(0) if waiting else FakeCapture(opened=False),
         clock=lambda: float(next(counter)),
-        sleep=lambda _: None,
+        find_cameras=find_cameras,
+        wait=lambda _: None,
     )
-    return camera
 
 
 def test_camera_that_cannot_be_opened_explains_the_permission():
@@ -88,6 +92,87 @@ def test_camera_reconnects_and_reports_a_lasting_disconnection():
             next(frames)
 
 
+MAC = CameraInfo("FaceTime HD Camera", "EAB7", built_in=True)
+PHONE = CameraInfo("Anna's iPhone Camera", "0ABD", built_in=False)
+
+
+def test_built_in_camera_is_found_with_and_without_a_phone():
+    assert select_camera([MAC], "built_in") == 0
+    assert select_camera([PHONE, MAC], "built_in") == 1
+    assert select_camera([], "built_in") == 0  # other systems do not list cameras
+
+
+def test_camera_can_be_chosen_by_name_or_number():
+    assert select_camera([PHONE, MAC], "iphone") == 0
+    assert select_camera([PHONE, MAC], "FaceTime HD Camera") == 1
+    assert select_camera([PHONE, MAC], 0) == 0
+
+
+@pytest.mark.parametrize(
+    ("cameras", "wanted", "message"),
+    [
+        ([PHONE], "built_in", "no camera.*Anna's iPhone"),
+        ([MAC], "iphone", "no camera.*FaceTime"),
+        ([PHONE, MAC], "camera", "Several"),
+    ],
+)
+def test_unclear_choice_lists_the_cameras(cameras, wanted, message):
+    with pytest.raises(CameraError, match=message):
+        select_camera(cameras, wanted)
+
+
+def record_numbers(camera):
+    """Keep the numbers with which a webcam opens its captures."""
+    numbers = []
+    original = camera._open_capture
+    camera._open_capture = lambda number: (numbers.append(number), original(number))[1]
+    return numbers
+
+
+def test_phone_that_connects_while_opening_is_not_used():
+    lists = iter([[MAC], [PHONE, MAC], [PHONE, MAC], [PHONE, MAC]])
+    wrong, right = FakeCapture([IMAGE]), FakeCapture([IMAGE])
+    camera = webcam(wrong, right, find_cameras=lambda: next(lists), camera="built_in")
+    numbers = record_numbers(camera)
+    with camera:
+        assert numbers == [0, 1]
+        assert wrong.released and not right.released
+        assert camera.name == MAC.name
+
+
+def test_reconnecting_looks_up_the_camera_again():
+    connected = [MAC]
+    camera = webcam(
+        FakeCapture([IMAGE]),
+        FakeCapture([IMAGE]),
+        find_cameras=lambda: list(connected),
+        camera="built_in",
+    )
+    numbers = record_numbers(camera)
+    with camera:
+        frames = camera.frames()
+        next(frames)
+        connected.insert(0, PHONE)
+        next(frames)
+    assert numbers == [0, 1]
+
+
+def test_list_of_cameras_that_never_settles_is_an_error():
+    lists = iter([[MAC], [PHONE, MAC]] * 3)
+    captures = [FakeCapture() for _ in range(3)]
+    camera = webcam(*captures, find_cameras=lambda: next(lists), camera="built_in")
+    with pytest.raises(CameraError, match="keeps changing"), camera:
+        pass
+    assert all(capture.released for capture in captures)
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="reads the list of macOS")
+def test_macos_lists_its_cameras_in_opencvs_order():
+    cameras = list_cameras()  # opens nothing, and a Mac may have no camera
+    assert [c.unique_id for c in cameras] == sorted(c.unique_id for c in cameras)
+    assert all(c.name for c in cameras)
+
+
 class FakeEstimator:
     landmarks_px = None
     closed = False
@@ -111,6 +196,53 @@ def test_webcam_feed_delivers_all_samples_and_then_the_camera_error():
     assert feed.preview.shape == (135, 240, 3)
     feed.close()
     assert estimator.closed
+
+
+class SilentCapture(FakeCapture):
+    """A phone that stops sending images: every further read waits and fails, as in OpenCV."""
+
+    reading = False
+    released_during_read = None
+    released_by = None
+
+    def read(self):
+        if self.images:
+            return super().read()
+        self.reading = True
+        time.sleep(0.2)
+        self.reading = False
+        return False, None
+
+    def release(self):
+        self.released_during_read = self.reading
+        self.released_by = threading.current_thread().name
+        super().release()
+
+
+def test_camera_is_never_released_during_a_read():
+    """Doing so crashed Python when a phone camera had stopped sending images."""
+    capture = SilentCapture([IMAGE])
+    estimator = FakeEstimator()
+    feed = WebcamFeed(webcam(capture), estimator)
+    time.sleep(0.1)
+    assert capture.reading
+    started = time.perf_counter()
+    feed.close()
+    assert time.perf_counter() - started < 1
+    assert capture.released and capture.released_during_read is False
+    assert capture.released_by == "webcam"
+    assert estimator.closed
+
+
+def test_camera_that_hangs_is_left_alone(monkeypatch, caplog):
+    monkeypatch.setattr("src.eye_tracking.feeds.CLOSE_TIMEOUT_S", 0.01)
+    capture = SilentCapture([IMAGE])
+    feed = WebcamFeed(webcam(capture), FakeEstimator())
+    time.sleep(0.05)
+    feed.close()
+    assert "does not respond" in caplog.text
+    feed._thread.join(timeout=5)
+    assert capture.released_during_read is False
 
 
 def test_raw_video_is_written_only_when_a_path_is_given(tmp_path):

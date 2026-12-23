@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 PREVIEW_SIZE = (240, 135)
 MAX_WAITING_SAMPLES = 300  # ten seconds at 30 frames per second
+CLOSE_TIMEOUT_S = 5.0  # OpenCV gives up a read after one second
 
 
 @dataclass(frozen=True)
@@ -91,7 +92,6 @@ class WebcamFeed:
         self._image_size: tuple[int, int] | None = None
         self._waiting: deque[Observation] = deque()
         self._lock = threading.Lock()
-        self._stop = threading.Event()
         self._error: Exception | None = None
         webcam.__enter__()  # opens the camera here, so that a failure reaches the caller
         self._thread = threading.Thread(target=self._run, name="webcam", daemon=True)
@@ -113,13 +113,14 @@ class WebcamFeed:
                 if self._video_path is not None:
                     video = video or self._open_video()
                     video.write(frame.image)
-                if self._stop.is_set():
-                    return
         except Exception as error:  # handed over to the main thread by poll()
             self._error = error
         finally:
+            # Released here and not in close(), because nobody may do it during a read.
             if video is not None:
                 video.release()
+            self._webcam.__exit__(None, None, None)
+            self._estimator.close()
 
     def _open_video(self) -> Any:
         import cv2
@@ -154,6 +155,7 @@ class WebcamFeed:
     def describe(self) -> dict[str, Any]:
         return {
             "source": self.source,
+            "camera": self._webcam.name,
             "image_size_px": self._image_size,
             "failed_reads": self._webcam.failed_reads,
             "reconnects": self._webcam.reconnects,
@@ -161,10 +163,10 @@ class WebcamFeed:
         }
 
     def close(self) -> None:
-        self._stop.set()
-        self._thread.join(timeout=5)
-        self._webcam.__exit__(None, None, None)
-        self._estimator.close()
+        self._webcam.stop()
+        self._thread.join(timeout=CLOSE_TIMEOUT_S)
+        if self._thread.is_alive():
+            logger.warning("The camera does not respond. It is released when the program ends")
 
 
 class SimulatedFeed:
