@@ -1,0 +1,395 @@
+# Phase 2C plan: do the estimates measure workload?
+
+**Status: plan. Nothing in it is implemented yet.** The webcam application of Phase 2B runs, and its gaze follows the
+target when the head stays in place. Whether its workload estimates are right is unknown. Phase 2C answers that with
+an experiment on people the models have never seen.
+
+The paper reports no accuracy for its webcam application. This phase therefore **extends** the paper instead of
+reproducing it. The paper's method is part of every comparison, and each change made by this project is reported next
+to it under its own name.
+
+- [In short](#in-short)
+- [What exists and what is missing](#what-exists-and-what-is-missing)
+- [Why the original design cannot be copied](#why-the-original-design-cannot-be-copied)
+- [The experiment](#the-experiment)
+- [Paper or own addition](#paper-or-own-addition)
+- [Steps](#steps)
+- [Risks](#risks)
+- [To decide](#to-decide)
+- [Where the numbers come from](#where-the-numbers-come-from)
+
+## In short
+
+1. In the study behind the dataset, people spoke aloud in every high workload trial and were silent in every low one.
+   The paper's webcam calculation uses the chin and the mouth, so speaking alone could look like workload.
+2. The experiment therefore has three conditions: no task, repeating digits at once (speaking without memory load), and
+   a 3-back memory task. Workload is only claimed if the model separates the last two as well.
+3. It needs 15 test people with one session of about 30 minutes each. Fewer people allow weaker claims.
+4. The first two steps need no participants. The second is a check of three minutes that shows how much speaking moves
+   the gaze. Its result decides how the rest is built.
+5. All settings are frozen and published before the first test person.
+
+## What exists and what is missing
+
+| Needed for the experiment | State | Where |
+|---|---|---|
+| Camera, gaze, calibration, outline for the head | Exists | `src/eye_tracking/`, `src/app.py` |
+| Target on the paths of the dataset, matched to the gaze in time | Exists | `src/stimulus.py`, `src/synchronization.py` |
+| Live decisions, majority vote, gray state | Exists | `src/realtime.py` |
+| Screen without indicator and gaze, for participants | Partly. A warning still appears when the head moves | `realtime --hide-feedback` |
+| Recording and exact replay | Exists, with one calibration per recording | `src/recording.py` |
+| MCC, balanced accuracy, precision, recall, scores per person | Exists | `src/evaluation/metrics.py`, `experiments.py` |
+| All four models at 30 Hz, tested on held-out people | Exists for the dataset | `src/evaluation/live_models.py` |
+| Labelled webcam trials in the format of the offline experiments | Exists, but no command uses it | `to_trials` in `src/recording.py` |
+| Workload label | Partly. `--n-back` gives all trials of a run the same label, and 0 means "no task", so repeating digits has no label of its own | `src/app.py`, `src/recording.py` |
+| Comparison of gaze calculations on one recording | Partly. The values are recorded, but the comparison was done by hand | `samples.csv` |
+| Digits by ear, expected answers, score | Missing | |
+| Random order, several blocks, breaks, rating of the effort | Missing | |
+| Participant code and role (development, pilot or test) | Missing | |
+| Check of the gaze after a block | Missing | |
+| Evaluation over several people with frozen settings | Missing | |
+| Protocol and consent form | Missing | |
+
+## Why the original design cannot be copied
+
+### Low workload was silent
+
+Kosch et al. let participants say the digits aloud in all n-back trials. In the low workload trials they had no task
+at all. The paper adopts these labels. Whether speaking influenced the infrared tracker is unknown. For the webcam it is
+a direct problem: `gazetimation` finds the head position from six points of the face, and three of them are the chin
+and the corners of the mouth.
+
+In a simulation with an average face, eyes and head perfectly still, a chin 4 to 8 mm lower moved the gaze point by 5 to
+13 cm on the screen. The next table shows what shifts of different sizes do to the Kalman model, if each spoken digit
+causes one. The last two columns are balanced accuracies, where 0.5 is chance.
+
+| Shift with each spoken digit | Low workload trials called high | Silent low against speaking 3-back | Speaking low against speaking 3-back |
+|---|---|---|---|
+| None | 23% | 0.74 | 0.73 |
+| 5% of the screen height, 9 mm | 25% | 0.73 | 0.72 |
+| 10%, 18 mm | 29% | 0.74 | 0.70 |
+| 20%, 36 mm | 49% | 0.79 | 0.66 |
+| 40%, 72 mm | 93% | 0.89 | 0.53 |
+
+**The artifact would look like a success.** With a large shift, the comparison used by the paper reaches 0.89, although
+the model hardly detects workload any more (0.53).
+
+### Low workload always came first
+
+In all 51 sessions of the dataset (17 people, three shapes), the trial without a task was recorded first, as Kosch et
+al. describe. Low workload is therefore also the first contact with a target. Among the slow n-back trials, the
+position had no visible influence on the decisions (correlation 0.02). The first position cannot be checked, because
+only one condition ever had it.
+
+### What speaks for the method
+
+People spoke at all three n-back levels, and still the Kalman model calls more trials high when the task gets harder:
+
+| No task | 1-back | 2-back | 3-back |
+|---|---|---|---|
+| 25% | 43% | 55% | 73% |
+
+3-back lies 29 percentage points above 1-back (95% interval 16 to 43). In the dataset, the model very likely reacts to
+more than speaking.
+
+## The experiment
+
+### Conditions
+
+| Condition | Besides following the target, the person | Label | Purpose |
+|---|---|---|---|
+| `none` | does nothing | Low | The low workload of the paper |
+| `repeat` | hears digits and says each one at once | Low, with speaking | Separates speaking from workload |
+| `3-back` | says the digit heard three digits earlier | High | The high workload of the paper, at its hardest level |
+
+Each trial has ten digits, as in Kosch et al. One every 2.5 s follows from the length of their trials. `repeat` needs ten
+spoken answers and `3-back` seven, so the control contains more speaking than the task. Only 3-back is used, because it
+gives the clearest difference. The result will not cover easier tasks.
+
+### One session
+
+1. Consent, instructions, and one practice trial per condition.
+2. Three blocks. Each has a calibration, six trials, and a check of the gaze at four points.
+3. Each trial: look at a point in the middle (2 s), follow the target (26 s), rate the mental effort from 1 to 9, rest.
+
+This makes 18 trials: each condition twice with each of the three shapes, always at the slow speed, because the dataset
+has no fast trials with a low workload to learn from. The order is random, within three rules:
+
+- Each condition opens one of the three blocks.
+- Each block contains each condition twice and each shape twice.
+- The same condition never comes twice in a row.
+
+During a trial, participants see only the target. The experimenter does not see the predictions either, and notes on a
+sheet made before the session which answers were given and which were right. Neither sound nor video is recorded.
+
+### What is measured
+
+| Question | Measure |
+|---|---|
+| Is the gaze right? | Error at the four points before and after each block. Share of the target's movement that the gaze follows, in trials without a task |
+| Did the task create workload? | Rating after each trial, share of right answers |
+| Is the workload estimate right? | One decision per trial, compared with the condition |
+
+The first and the last question are evaluated and reported separately. The decision of a trial is the majority of the
+Kalman decisions made in it. If fewer than half of the windows got a decision, the trial counts as half right, which is
+what guessing would give. Withholding difficult trials therefore brings no advantage.
+
+### Main tests
+
+The Kalman model is trained on the dataset only, never on a study participant. Balanced accuracy is computed for each
+person and averaged over people. A test succeeds if the 95% interval of that average (t distribution over people) lies
+above 0.5.
+
+1. `none` against `3-back`, the comparison of the paper.
+2. `repeat` against `3-back`. It only counts if the first test succeeds, which keeps the risk of a false success as low
+   as with a single test.
+
+| Test 1 | Test 2 | Conclusion |
+|---|---|---|
+| Succeeds | Succeeds | The method detects memory load through a webcam, in people it has never seen |
+| Succeeds | Fails | It may only react to speaking, or the study was too small to tell |
+| Fails | | The effect seen in the dataset does not carry over to the webcam, or is much smaller there |
+
+Balanced accuracy leads because MCC is undefined for a person whose trials all get the same answer. MCC, precision, recall
+and F1 are reported next to it.
+
+**Which gaze calculation the main tests use** is settled by the speech check in step 2. If the paper's `gazetimation`
+passes, it is used. If it fails, the best calculation from step 3 that passes is used, and the results of `gazetimation`
+are reported next to it. All calculations run on the same recordings, so nobody has to take part twice.
+
+Additional results, marked as such:
+
+- Kosch and both B-spline models, with the published thresholds and with thresholds fitted on the dataset. **A ranking
+  is not possible.** In the simulation, both B-spline models call every trial low with the published thresholds, and
+  Kosch calls every trial high. With fitted thresholds, it would take about 75 to 100 people for an 80% chance to show
+  that Kalman is better.
+- The decisions per second, as the application shows them, and the share of withheld answers per condition.
+- Three rules that never look at the eyes: head movement only, lost samples only, always the same answer. In Phase 2A,
+  such a rule scored as well as the published models.
+
+### How many people
+
+Chance that a test succeeds, with six trials per condition and person, if the webcam works as well as in the simulation.
+The right half assumes that the effect is only half as large.
+
+| Test people | Test 1 | Test 2* | Test 1, half the effect | Test 2*, half the effect |
+|---|---|---|---|---|
+| 5 | 46% | 21% | 29% | 12% |
+| 10 | 92% | 62% | 67% | 33% |
+| **15** | **99%** | **85%** | **86%** | **51%** |
+| 20 | > 99% | 94% | 94% | 65% |
+
+\* The dataset has no `repeat` condition. 1-back stands in for it: it also needs speaking but is harder, so the real
+difference should be larger.
+
+15 people is the target and 20 is better. With five, the result is a description and not a test. One person can only
+show that the software works.
+
+### Who is counted
+
+- **Development:** the person whose recordings were used to choose the settings. Never part of the test.
+- **Pilot:** two or three people who try the whole session. Never part of the test either.
+- **Test:** adults who have not used the application before.
+
+Rules for leaving something out, fixed now:
+
+- A block does not count if three calibrations in a row stay above the limit of 3 degrees.
+- A trial is repeated at the end of its block if something outside interrupted it. The experimenter decides this without
+  knowing the prediction.
+- A person does not count with fewer than two valid blocks, or if they gave fewer than half of the 3-back answers,
+  right or wrong.
+- **Nothing is left out because of a prediction or a poor gaze during a trial.** Weak pursuit can come from the workload
+  itself. In the dataset, dropping windows whose gaze follows less than half of the vertical movement would remove 3.7%
+  of the high but only 0.7% of the low workload windows.
+
+The number of excluded people is reported. If the application does not work for someone, that is a result too.
+
+## Paper or own addition
+
+| Part | Paper or Kosch et al. | This study |
+|---|---|---|
+| Shapes, speed, trial length | Three shapes, slow and fast, 26 s | The same, slow only |
+| Labels | No task is low, 1- to 3-back is high | The same, 3-back only |
+| Answers | Spoken aloud | The same, unless every gaze calculation fails the speech check |
+| Models and thresholds | Four models, published thresholds | The same, plus fitted thresholds as an additional result |
+| Gaze calculation | `gazetimation` | The same, plus alternatives |
+| Rating | NASA-TLX after each trial | One question with nine steps, as in Paas (1992), because it takes seconds |
+| Order | No task first, the rest counterbalanced | Random, including the trials without a task |
+| `repeat` condition | None | Added |
+| Accuracy of the webcam application | Not reported | The purpose of the study |
+
+## Steps
+
+| Step | What it gives | Other people needed |
+|---|---|---|
+| 1. Correct the reports | A complete account of the dataset, repeatable numbers for this plan | No |
+| 2. Speech check | How much speaking moves the gaze, and which calculation the main tests use | No |
+| 3. Steadier vertical gaze | A measured improvement, or its limit | No |
+| 4. Run the experiment in the application | Sessions with true labels, answers and ratings | No |
+| 5. Evaluation, tested on invented data | Scores that cannot be adjusted to the result | No |
+| 6. Smoothing, voting and uncertainty | Settings with a reason instead of assumptions | No |
+| 7. Pilot | A session that works for people other than the developer | 2 or 3 |
+| 8. Freeze settings and protocol | A published plan before the first test person | No |
+| 9. Test sessions | The data | 15 |
+| 10. Results and study page | The answer | No |
+
+The steps build on each other, except step 6, which only has to be finished before step 8. New code goes into a package
+`src/study/`, so that Phase 2A and 2B stay as they are. All existing tests have to pass after every step.
+
+### 1. Correct the reports
+
+`docs/results.md` does not mention that the low workload trials were silent and always first. The simulations behind this
+plan also have to become part of the project.
+
+- **Files:** `src/evaluation/diagnostics.py`, new `src/evaluation/webcam_simulation.py`, `src/main.py` (command
+  `simulate-study`), `docs/results.md`, `docs/paper_analysis.md`
+- **Tests:** `test_diagnostics.py`: recording order from known timestamps. `test_webcam_simulation.py`: held-out people are
+  never used for training, and a model that guesses succeeds in at most 5% of the simulated studies
+- **Done when:** the command repeats the tables of this plan within 3 percentage points, and the report names both
+  cues
+
+### 2. Speech check
+
+Look at a still point for four periods of 20 s, silent and counting aloud in turn. The eyes do not move, so every
+movement of the gaze point that goes with the mouth is an error.
+
+- **Files:** `src/contracts.py`, `src/eye_tracking/gaze_estimation.py` and `src/recording.py` (record the eight face points
+  behind the calculation and the opening of the mouth), `src/app.py`, `src/main.py` (command `speech-check`), new
+  `src/study/gaze_quality.py`
+- **Tests:** `test_gaze_quality.py`: a simulated face with a moving chin gives the shift that was put in, a still face
+  gives none. `test_live.py`: older recordings stay readable
+- **Done when:** the shift per spoken digit is known for all three gaze calculations, from at least 20 digits
+- **Decision:** a calculation passes if the shift is at most **10% of the screen height** (18 mm on the laptop used so
+  far). In the table above, shifts of that size raise the share of low workload trials called high by 6 percentage
+  points, and shifts twice as large by 26. If no calculation passes, step 3 has to find one. If that fails too,
+  answers are given by pressing a key instead of speaking
+
+### 3. Steadier vertical gaze
+
+In the best session so far, the paper's calculation followed 87% of the horizontal but only 29% of the vertical movement.
+Candidates are the two calculations that already exist, a correction with the point shown before each trial, a head
+position from points of the upper face, and a support for the chin.
+
+- **Files:** `src/eye_tracking/calibration.py`, `src/eye_tracking/gaze_estimation.py`, `src/study/gaze_quality.py`,
+  `src/main.py` (command `gaze-quality`), `docs/webcam.md`
+- **Tests:** `test_calibration.py`: the correction removes a constant shift and nothing else. `test_gaze_quality.py`: the
+  gaze computed again from a recording equals the recorded gaze
+- **Rule:** chosen by the error of the gaze and the speech check, never by workload results, and only with development
+  recordings
+- **Done when:** in six trials without a task on two different days, the gaze follows at least **70% of the vertical
+  movement**, with at most 3 degrees of error after a block. In the simulation, balanced accuracy (no task against all
+  three n-back levels) is 0.66 with the full vertical movement, 0.64 with 70% and 0.60 with 29%. After two rounds of
+  changes, the best calculation is kept and its numbers are reported
+
+### 4. Run the experiment in the application
+
+`plan-session P01` writes the order, the digits and the answer sheet. `experiment P01` runs them. Each block is a
+recording of its own with its own calibration, so the replay works as before, and a crash costs one block at most. The
+digits are generated by the voice of macOS as one sound file per trial, without a new library. This was tried out.
+
+- **Files:** new `src/study/plan.py` and `src/study/secondary_task.py`, `src/app.py`, `src/recording.py` (participant, role,
+  condition, block, position, rating, answers), `src/visualization/dashboard.py` (rating), `src/main.py`,
+  `configs/config.yaml` (section `study`)
+- **Tests:** `test_study_plan.py`: the three rules for the order hold for 200 participants, and the same code gives the
+  same plan. `test_secondary_task.py`: the answers match the example of Kosch et al., and the digits are 2.5 s apart.
+  `test_live.py`: a simulated session is complete, `repeat` never gets the label of `none` or `3-back`, and nothing but the
+  target is shown
+- **Done when:** a simulated session replays with no difference, and a real one by the developer takes at most 35 minutes
+  with at most 1% dropped frames
+
+### 5. Evaluation, tested on invented data
+
+Written before real data exist, so that no choice can depend on them.
+
+- **Files:** new `src/study/evaluation.py`, `src/main.py` (command `evaluate-study`)
+- **Tests:** `test_study_evaluation.py`: perfect decisions score 1, guessing scores 0.5 and succeeds in at most 5% of 1000
+  invented studies, an undecided trial counts half, and no model is trained with a study participant
+- **Done when:** the command refuses development and pilot sessions, sessions with other settings, and a study with fewer
+  people than planned
+
+### 6. Smoothing, voting and uncertainty
+
+The paper names smoothing and voting but gives no values, so the present ones are assumptions. The dataset can compare
+them without touching test data: smoothing over 1, 4, 8 and 15 frames, windows of 4, 8 and 12 s, 1 to 9 votes. Two
+questions are new: do scores turned into probabilities match the real frequencies, and does withholding uncertain
+answers help?
+
+- **Files:** `src/evaluation/webcam_simulation.py`, `docs/webcam.md`
+- **Tests:** `test_webcam_simulation.py`: probabilities are fitted inside the training folds only
+- **Done when:** a table shows balanced accuracy, delay and withheld answers for each setting. A default changes only if
+  balanced accuracy rises by at least 0.03 and the 95% interval of the gain lies above zero
+
+### 7. Pilot
+
+Two or three people do the whole session. Their workload results are not used to change anything.
+
+- **Files:** `docs/study/pilot.md`, with numbers only
+- **Go if** all of these hold, otherwise fix the cause and test with new people:
+  - At least 80% of the blocks reach an error of 3 degrees or less within three calibrations.
+  - At least 90% of the trials get a decision.
+  - Each person passes the speech check, gives at least 90% right answers in `repeat`, and rates `3-back` as harder than
+    `repeat`.
+  - No session takes longer than 40 minutes.
+
+### 8. Freeze settings and protocol
+
+- **Files:** `docs/study/protocol.md`, `docs/study/consent_form.md`, `configs/study_freeze.json` (hash of the settings)
+- **Tests:** `test_study_evaluation.py`: a session recorded with other settings is refused
+- **Done when:** all three files are on GitHub with the tag `phase-2c-protocol`, before the first test person
+
+### 9. Test sessions
+
+Until the last session, only the completeness of the data and the error of the gaze are looked at.
+
+- **Done when:** 15 people have at least two valid blocks each
+
+### 10. Results and study page
+
+One page per session and one for the whole study, written by a command as plain files. No server is needed.
+
+- **Files:** new `src/study/report.py`, `src/visualization/figures.py`, `src/main.py` (command `report-study`),
+  `docs/study/results.md`, `README.md`
+- **Tests:** `test_study_report.py`: the same recordings give the same files twice
+- **Done when:** gaze and workload have separate sections, every score has an interval, and both main tests are reported
+  whatever their result
+
+## Risks
+
+| Risk | What it would do | Answer |
+|---|---|---|
+| Speaking moves the gaze point | Looks like workload | Steps 2 and 3, `repeat` condition, opening of the mouth recorded |
+| The model does not carry over from the infrared tracker to the webcam | Result near chance | A valid result. With 15 people the interval is about 0.1 wide on each side, which shows how large an effect can still be |
+| Settings chosen with test people | Scores too good | Roles in the recording, frozen settings, evaluation refuses everything else |
+| Answers withheld more often at high workload | Scores of a selection | Undecided trials count half, shares reported per condition |
+| 3-back is too hard and people give up | Wrong label | Ratings, share of answers, rule for leaving people out |
+| Practice and tiredness | A trend over the session | Random order, practice trials, breaks |
+| Same laptop, room and light for everyone | Result holds only for this setup | Stated as a limit |
+| `n_back = 0` already means "no task" | `repeat` gets the wrong label | Condition in its own column, with a test |
+| New columns make old recordings unreadable | Lost development data | Read them as before, with a test |
+| Sound delays the drawing loop | Target jerks | One sound file per trial, played by its own process |
+| Recordings are personal data | Harm to participants | Codes instead of names, the list of names on paper, no sound or video, recordings never in git, deletion on request |
+
+## To decide
+
+1. **Number of people**, before step 4. The plan aims at 15. With fewer than 10, the experiment should be called a pilot
+   study.
+2. **Ethics approval**, before step 7. If the work belongs to a university course or thesis, its rules decide whether
+   approval is needed.
+3. **Language of the digits**, before step 4. It should be the native language of the participants and the same for
+   all, since a foreign language adds workload.
+
+## Where the numbers come from
+
+Unless stated otherwise, the numbers were computed for this plan from the dataset of Kosch et al.: slow trials reduced to
+30 Hz with simulated noise of 1% of the screen width, windows of 8 s, one decision per trial, each of the 17 people held
+out once. For the number of test people, people and trials were drawn at random from these results. For speaking, each
+digit moved the vertical gaze for 0.4 s, once every 2.5 s. The movement of the chin was simulated with the face model of
+`gazetimation` and the calibration of the [third session](webcam.md#sessions-with-a-person). Shares of the same trials
+differ slightly between two tables (23% and 25%), because the noise was drawn anew.
+
+Real webcam gaze has more errors than this, so 15 people is a lower limit and not a guarantee. The scripts were
+temporary. Step 1 makes them part of the project.
+
+Sources: [Dell'Acqua et al. (2025)](https://doi.org/10.3390/bdcc9110288),
+[Kosch et al. (2018)](https://doi.org/10.1145/3173574.3174010), and for the rating Paas (1992), *Journal of Educational
+Psychology* 84, 429-434.

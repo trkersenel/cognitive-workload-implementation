@@ -22,13 +22,16 @@
 [Webcam application](webcam.md) has the details. `gazetimation` was ported instead of installed, because it does
 not run with current packages.
 
+## Phase 2C: experimental validation (planned)
+
+An experiment with a real memory task and people the models have never seen has to show whether the workload estimates
+are right. The [plan](phase_2c_plan.md) has the protocol, ten steps with tests and acceptance criteria, and the risks.
+Nothing is implemented yet.
+
 ## Open
 
-- Optional: repeat `realtime` with the chin on a support, to see whether the vertical gaze improves.
 - Ask the authors about segment length, trial decision and the origin of the thresholds
   ([list](results.md#still-unresolved)).
-- Record sessions with a real secondary task (`--n-back`). Only labelled webcam data can show whether the models
-  work with a webcam. That needs the consent of the participants.
 
 ## Later
 

@@ -7,7 +7,8 @@ movement less smooth. The paper classifies workload as low or high from that dev
 
 > **Status:** The offline reproduction (Phase 2A) and the webcam application (Phase 2B) are implemented. The
 > webcam application runs in real time. In the last of three tests with a person the gaze followed the target,
-> well horizontally and weakly vertically. Whether its workload estimate is right is not known yet.
+> well horizontally and weakly vertically. Whether its workload estimate is right is not known yet. An
+> [experiment](docs/phase_2c_plan.md) is planned to find out (Phase 2C).
 
 ## Results
 
@@ -124,6 +125,7 @@ paper and what is assumed.
 - [Paper analysis](docs/paper_analysis.md): methods, assumptions, threats to validity
 - [Architecture](docs/architecture.md): data flow, modules, dependencies, structural changes
 - [Data](data/README.md): download, file format, data quality
+- [Phase 2C plan](docs/phase_2c_plan.md): the experiment that has to show whether the estimates are right
 - [Roadmap](docs/roadmap.md): what is done and what comes next
 
 ## Limits
