@@ -5,7 +5,7 @@ import pytest
 
 from src.config import PROJECT_ROOT, load_config
 from src.contracts import WorkloadLevel
-from src.data.loader import load_dataset
+from src.data.loader import load_dataset, read_recording_order
 from src.data.preprocessing import preprocess, read_variant
 from src.evaluation.experiments import Protocol, run_experiment
 from src.evaluation.report import PUBLISHED_TABLE_1
@@ -32,6 +32,15 @@ def test_dataset_has_the_papers_design(trials):
     keys = {(t.participant_id, t.trajectory, t.speed, t.n_back) for t in trials}
     assert len(keys) == len(trials)
     assert not {9, 11, 17} & {t.participant_id for t in trials}
+
+
+def test_low_workload_was_always_recorded_first():
+    """Supports the claim in docs/results.md about the order of the trials."""
+    order = read_recording_order(RAW_DIR, CONFIG)
+    sessions = order.groupby(["participant", "trajectory"])["position"]
+    assert len(sessions) == 51
+    assert all(sorted(positions) == list(range(1, 8)) for _, positions in sessions)
+    assert (order.loc[order["n_back"] == 0, "position"] == 1).all()
 
 
 def test_every_trial_is_complete_and_finite(trials, variant):

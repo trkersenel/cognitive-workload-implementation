@@ -145,3 +145,16 @@ realtime:
   live_models: results/live_models    # filled by: python3.13 -m src.main train-live
   recordings: recordings              # sessions with gaze data, not in git
   show_feedback: true                 # [X] draw gaze and camera image during trials
+
+study:                                # [X] the experiment of Phase 2C, see docs/phase_2c_plan.md
+  trials_per_condition: 6             # of each test person
+  digit_interval_s: 2.5               # [D] ten digits in a trial of 25 to 30 s [K]
+  simulation:                         # for: python3.13 -m src.main simulate-study
+    noise: 0.01                       # fraction of the screen width
+    vertical_shares: [0.7, 0.5, 0.29]   # 0.29 was measured in the third session with a person
+    weak_vertical_limit: 0.5
+    speech_shifts: [0.05, 0.1, 0.15, 0.2, 0.4]   # fractions of the screen height
+    word_s: [0.4, 0.8]                # ASSUMPTION: time in which a spoken digit moves the gaze point
+    draws: 4                          # repetitions with new random numbers
+    people: [5, 10, 15, 20]
+    studies: 20000

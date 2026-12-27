@@ -14,7 +14,9 @@ the 17 held-out participants. Settings the paper does not give were fixed before
    0.29) and lower for the adaptive one (0.24, paper 0.36). Recall is less than half the published value.
    The adaptive rule does not beat the fixed threshold here.
 4. **The scores are weak evidence for measuring workload.** A rule that never looks at a gaze position gets
-   MCC 0.31, and target speed alone explains most of the high scores in the fast conditions.
+   MCC 0.31, and target speed alone explains most of the high scores in the fast conditions. In addition,
+   every low workload trial was silent and the first of its session. Nothing in the dataset can separate
+   these two cues from workload.
 
 ![MCC of every model](results/model_comparison.png)
 
@@ -134,11 +136,46 @@ The high scores for fast trajectories, such as 0.97 accuracy for the fast sine, 
 speed. The all-trials scores contain the same cue, because half of the high workload trials are fast and no
 low workload trial is.
 
-The slow conditions have neither cue once the artifacts are controlled. All models stay above 0 there, and
-the Kalman model does best (0.34). This supports the paper's claim that workload can be estimated without
-knowing the target, at a modest level.
+The slow conditions have neither of these two cues once the artifacts are controlled. All models stay above
+0 there, and the Kalman model does best (0.34). This fits the paper's claim that workload can be estimated
+without knowing the target, at a modest level. Two more cues remain, though.
 
 ![MCC per condition](results/conditions.png)
+
+### Speaking and the first trial
+
+In the study behind the dataset, participants said digits aloud in every trial with a secondary task.
+Without a task they were silent. The timestamps also show that the trial without a task came first in **all 51
+sessions** (17 participants, three trajectories). Low workload always means silent and first, high workload
+always means speaking and later. These cues hold for every trial, so no control can remove them.
+
+What can be tested is whether a model also reacts to the *difficulty* of the task, because people spoke at
+all three levels. Share of slow trials called high, variant `controlled`, with 95% intervals over the
+participants for the differences:
+
+| Model | No task | 1-back | 2-back | 3-back | 1-back minus no task | 3-back minus 1-back |
+|---|---|---|---|---|---|---|
+| Kalman, one model per condition | 22% | 51% | 59% | 61% | 0.29 [0.11, 0.47] | 0.10 [-0.06, 0.26] |
+| Kalman, one model for all trials | 24% | 43% | 57% | 61% | 0.20 [0.05, 0.35] | 0.18 [0.04, 0.31] |
+| Kalman, 8 s windows at 30 Hz | 25% | 43% | 53% | 67% | 0.19 [-0.01, 0.38] | 0.24 [0.12, 0.36] |
+| B-spline, fitted threshold, one model per condition | 6% | 20% | 27% | 29% | 0.14 [0.03, 0.24] | 0.10 [-0.06, 0.26] |
+| Kosch, one model per condition | 55% | 67% | 76% | 78% | 0.12 [-0.04, 0.28] | 0.12 [-0.03, 0.27] |
+
+- **Much of the rise lies between no task and 1-back**, where speaking starts as well. For the first Kalman
+  model, this step is about three times as large as the rise from 1-back to 3-back.
+- **There are signs of more than speaking.** The rise from 1-back to 3-back is positive in every row. For two of
+  the three Kalman models, its interval lies above zero.
+- **The signs are weak.** In the other rows, the interval includes zero. In the variant `as_published`, the Kalman
+  model for all trials shows hardly any rise (0.04 [-0.08, 0.16]).
+
+How much of a score comes from speaking can therefore not be told from this dataset. The
+[Phase 2C plan](phase_2c_plan.md) adds trials in which people speak without a memory task.
+
+The order matters less, as far as it can be tested. Among the slow trials with a task, the Kalman model calls 59%
+high in positions 2 to 4 of a session and 64% in positions 5 to 7, a difference of 0.05 [-0.07, 0.17]. The
+first position cannot be tested, because only trials without a task had it.
+
+[Tables for all models](results/tables.md#order-of-the-recordings)
 
 ## Differences between participants
 

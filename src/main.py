@@ -15,7 +15,7 @@ import pandas as pd
 from src.app import SessionCancelled, SessionRunner, TrialPlan
 from src.config import DEFAULT_CONFIG_PATH, PROJECT_ROOT, Config, ConfigError, load_config
 from src.data.download import download_dataset, download_face_model
-from src.data.loader import Clock, build_dataset_report, load_dataset
+from src.data.loader import Clock, build_dataset_report, load_dataset, read_recording_order
 from src.data.preprocessing import preprocess, read_variant
 from src.evaluation.diagnostics import run_diagnostics
 from src.evaluation.experiments import load_results, run_models, save_results
@@ -26,6 +26,7 @@ from src.evaluation.live_models import (
     train_live_models,
 )
 from src.evaluation.report import build_report
+from src.evaluation.webcam_simulation import build_study_report, run_simulation
 from src.eye_tracking.calibration import CalibrationError
 from src.eye_tracking.feeds import GazeFeed, SimulatedFeed, WebcamFeed
 from src.eye_tracking.gaze_estimation import FaceLandmarkGazeEstimator, GazeModel, PoseFit
@@ -92,23 +93,39 @@ def evaluate(config: Config, names: Sequence[str]) -> None:
 
 
 def diagnose(config: Config) -> None:
-    """Run the control experiments and sensitivity checks."""
-    table = run_diagnostics(PROJECT_ROOT / config.get("paths.raw_data"), config)
-    path = PROJECT_ROOT / config.get("paths.results") / "diagnostics.csv"
+    """Find the recording order, then run the control experiments and sensitivity checks."""
+    raw_dir = PROJECT_ROOT / config.get("paths.raw_data")
+    folder = PROJECT_ROOT / config.get("paths.results")
+    folder.mkdir(parents=True, exist_ok=True)
+    read_recording_order(raw_dir, config).to_csv(folder / "recording_order.csv", index=False)
+    table = run_diagnostics(raw_dir, config)
+    table.to_csv(folder / "diagnostics.csv", index=False, float_format="%.4f")
+    logger.info("%d rows written to %s", len(table), folder / "diagnostics.csv")
+
+
+def simulate_study(config: Config) -> None:
+    """Estimate on the dataset how the webcam study could turn out."""
+    decisions, weak = run_simulation(PROJECT_ROOT / config.get("paths.raw_data"), config)
+    path = PROJECT_ROOT / config.get("paths.results") / "study_simulation.csv"
     path.parent.mkdir(parents=True, exist_ok=True)
-    table.to_csv(path, index=False, float_format="%.4f")
-    logger.info("%d rows written to %s", len(table), path)
+    decisions.to_csv(path, index=False)
+    path = PROJECT_ROOT / config.get("paths.report") / "study_simulation.md"
+    path.write_text(build_study_report(decisions, weak, config), encoding="utf-8")
+    logger.info("Tables written to %s", path)
 
 
 def report(config: Config) -> None:
     """Turn the saved results into the tables and figures in docs/results."""
     saved = PROJECT_ROOT / config.get("paths.results")
     results = {name: load_results(saved / name) for name in config.get("variants")}
-    diagnostics = saved / "diagnostics.csv"
-    table = pd.read_csv(diagnostics) if diagnostics.exists() else None
+    diagnostics, order = (
+        pd.read_csv(path) if path.exists() else None
+        for path in (saved / "diagnostics.csv", saved / "recording_order.csv")
+    )
     output = PROJECT_ROOT / config.get("paths.report")
     save_figures(results, output)
-    (output / "tables.md").write_text(build_report(results, table), encoding="utf-8")
+    text = build_report(results, diagnostics, order)
+    (output / "tables.md").write_text(text, encoding="utf-8")
     logger.info("Tables and figures written to %s", output)
 
 
@@ -264,6 +281,7 @@ def build_parser() -> argparse.ArgumentParser:
     evaluation.add_argument("--models", nargs="+", choices=ESTIMATORS, default=list(ESTIMATORS))
     commands.add_parser("diagnose", help="run control experiments and sensitivity checks")
     commands.add_parser("report", help="write tables and figures from saved results")
+    commands.add_parser("simulate-study", help="estimate how the webcam study could turn out")
     commands.add_parser("download-face-model", help="fetch the face model (4 MB)")
     commands.add_parser("train-live", help="prepare the models for webcam gaze")
     check = commands.add_parser("camera-check", help="measure the camera, records nothing")
@@ -308,6 +326,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             diagnose(config)
         elif args.command == "report":
             report(config)
+        elif args.command == "simulate-study":
+            simulate_study(config)
         elif args.command == "download-face-model":
             fetch_face_model(config)
         elif args.command == "train-live":

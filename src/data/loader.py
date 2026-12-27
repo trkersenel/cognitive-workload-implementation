@@ -93,6 +93,43 @@ def read_recording(path: Path) -> Recording:
     return Recording(values[:, 0], gaze[:, :2], gaze[:, 2:])
 
 
+def read_start(path: Path) -> float:
+    """Return the timestamp of the first sample in microseconds, without reading the whole file."""
+    with path.open(encoding="latin-1") as file:
+        first = re.split(r"[\t,]", file.readline(), maxsplit=1)[0]
+    try:
+        return float(first)
+    except ValueError as error:
+        raise DatasetError(f"{path}: the first row has no timestamp") from error
+
+
+def read_recording_order(raw_dir: Path, config: Config) -> pd.DataFrame:
+    """Find out in which order the trials were recorded.
+
+    A session is one person with one trajectory. The files do not name the order, but the clock of the
+    tracker keeps running between the trials of a session.
+
+    Returns:
+        One row per trial with the columns participant, trajectory, speed, n_back and position. The first
+        trial of a session has position 1.
+    """
+    rows = []
+    for path in find_trial_files(raw_dir, config.get("dataset.excluded_participants")):
+        trajectory, n_back, speed = path.stem.split("_")
+        rows.append(
+            {
+                "participant": int(path.parent.name[1:]),
+                "trajectory": TRAJECTORIES[trajectory][0].value,
+                "speed": SPEEDS[speed][0].value,
+                "n_back": int(n_back),
+                "start_us": read_start(path),
+            }
+        )
+    table = pd.DataFrame(rows)
+    position = table.groupby(["participant", "trajectory"])["start_us"].rank(method="first")
+    return table.drop(columns="start_us").assign(position=position.astype(int))
+
+
 def read_target(raw_dir: Path, trajectory: str, speed: str) -> FloatArray:
     """Read the target path of one condition, shape (n, 2)."""
     name = f"{TRAJECTORIES[trajectory][1]}_Groundtruth_{SPEEDS[speed][1]}.csv"

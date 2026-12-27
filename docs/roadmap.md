@@ -22,11 +22,14 @@
 [Webcam application](webcam.md) has the details. `gazetimation` was ported instead of installed, because it does
 not run with current packages.
 
-## Phase 2C: experimental validation (planned)
+## Phase 2C: experimental validation (started)
 
 An experiment with a real memory task and people the models have never seen has to show whether the workload estimates
 are right. The [plan](phase_2c_plan.md) has the protocol, ten steps with tests and acceptance criteria, and the risks.
-Nothing is implemented yet.
+
+| Step | Result |
+|---|---|
+| 1. Correct the reports | Done. In the dataset, low workload trials were always silent and always came first ([details](results.md#speaking-and-the-first-trial)). `simulate-study` repeats the [numbers behind the plan](results/study_simulation.md) |
 
 ## Open
 

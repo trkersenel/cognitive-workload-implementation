@@ -152,6 +152,11 @@ All of these are **[D]**. Details and numbers are in [results.md](results.md).
    are scored on the same folds. *Open.* The ANOVA here uses 17 folds.
 9. **Signal loss reveals the label.** Found in the data: 45% of the high but only 2% of the low workload
    recordings lose the eyes for most of the last second. The paper does not mention it.
+10. **Low workload trials were silent and always came first.** Participants said digits aloud in all n-back
+    trials [K], and the trial without a task opened all 51 sessions. The paper does not mention either.
+    *Tested as far as possible:* among the trials with speaking, the Kalman model calls more trials high when
+    the task is harder, but not clearly in every setting. How much of a score comes from speaking cannot be
+    told from this dataset.
 
 ### Webcam input is not equivalent to the eye tracker
 

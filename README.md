@@ -25,9 +25,10 @@ One model for all 357 trials of the public dataset, each participant held out on
 - The Kosch model is reproduced, also for each trajectory and speed. The Kalman model comes close. The
   B-spline models do not reach the published accuracy, because the paper leaves out the segment length and
   the rule that turns segments into a trial decision.
-- **Read the scores with care.** Two properties of the dataset reveal the label without measuring workload:
-  the tracker often loses the eyes at the end of high workload trials, and all fast trials are high workload
-  trials. A rule that never looks at a gaze position reaches MCC 0.31.
+- **Read the scores with care.** Four properties of the dataset reveal the label without measuring workload.
+  The tracker often loses the eyes at the end of high workload trials, and all fast trials are high workload
+  trials. A rule that never looks at a gaze position reaches MCC 0.31. Low workload trials were also always
+  silent and always the first of a session, which no control can separate from workload.
 
 [Full results and explanations](docs/results.md)
 
@@ -69,6 +70,7 @@ python3.13 -m src.main validate    # quality report of all recordings
 python3.13 -m src.main evaluate    # all models, both dataset variants, about 30 s
 python3.13 -m src.main diagnose    # control experiments, about 90 s
 python3.13 -m src.main report      # tables and figures in docs/results
+python3.13 -m src.main simulate-study   # numbers behind the plan of Phase 2C, about 50 s
 ```
 
 `evaluate --models kosch kalman` runs a selection, but `report` needs all models. All settings are in
@@ -132,7 +134,8 @@ paper and what is assumed.
 
 - 17 participants and 51 low workload trials are few. Differences of a few hundredths in MCC mean nothing.
 - The speed cue cannot be removed from the fast conditions, because the dataset has no fast trials without a
-  secondary task.
+  secondary task. It also has no trials in which people speak without a memory task, so nobody can tell how
+  much of a score comes from speaking.
 - The dataset comes from a 250 Hz infrared eye tracker. Webcam gaze is slower and much less precise, so
   the scores in the table above do not apply to the webcam application.
 - This is a research project, not a medical or safety device.

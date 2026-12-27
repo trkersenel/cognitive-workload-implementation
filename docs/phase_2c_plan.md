@@ -1,8 +1,8 @@
 # Phase 2C plan: do the estimates measure workload?
 
-**Status: plan. Nothing in it is implemented yet.** The webcam application of Phase 2B runs, and its gaze follows the
-target when the head stays in place. Whether its workload estimates are right is unknown. Phase 2C answers that with
-an experiment on people the models have never seen.
+**Status: step 1 of 10 is done.** The webcam application of Phase 2B runs, and its gaze follows the target when the
+head stays in place. Whether its workload estimates are right is unknown. Phase 2C answers that with an experiment on
+people the models have never seen.
 
 The paper reports no accuracy for its webcam application. This phase therefore **extends** the paper instead of
 reproducing it. The paper's method is part of every comparison, and each change made by this project is reported next
@@ -61,25 +61,27 @@ and the corners of the mouth.
 
 In a simulation with an average face, eyes and head perfectly still, a chin 4 to 8 mm lower moved the gaze point by 5 to
 13 cm on the screen. The next table shows what shifts of different sizes do to the Kalman model, if each spoken digit
-causes one. The last two columns are balanced accuracies, where 0.5 is chance.
+causes one for 0.4 s. The last two columns are balanced accuracies, where 0.5 is chance.
 
 | Shift with each spoken digit | Low workload trials called high | Silent low against speaking 3-back | Speaking low against speaking 3-back |
 |---|---|---|---|
-| None | 23% | 0.74 | 0.73 |
-| 5% of the screen height, 9 mm | 25% | 0.73 | 0.72 |
-| 10%, 18 mm | 29% | 0.74 | 0.70 |
-| 20%, 36 mm | 49% | 0.79 | 0.66 |
-| 40%, 72 mm | 93% | 0.89 | 0.53 |
+| None | 25% | 0.71 | 0.71 |
+| 5% of the screen height, 9 mm | 25% | 0.72 | 0.72 |
+| 10%, 18 mm | 28% | 0.73 | 0.71 |
+| 15%, 27 mm | 39% | 0.75 | 0.68 |
+| 20%, 36 mm | 50% | 0.77 | 0.64 |
+| 40%, 72 mm | 91% | 0.87 | 0.53 |
 
-**The artifact would look like a success.** With a large shift, the comparison used by the paper reaches 0.89, although
-the model hardly detects workload any more (0.53).
+**The artifact would look like a success.** With a large shift, the comparison used by the paper reaches 0.87, although
+the model hardly detects workload any more (0.53). Slower movements do less harm: if each shift lasts 0.8 s, low
+workload is called high in 26% of the trials at 20% of the screen height, and in 50% at 40%.
 
 ### Low workload always came first
 
 In all 51 sessions of the dataset (17 people, three shapes), the trial without a task was recorded first, as Kosch et
 al. describe. Low workload is therefore also the first contact with a target. Among the slow n-back trials, the
-position had no visible influence on the decisions (correlation 0.02). The first position cannot be checked, because
-only one condition ever had it.
+position had no visible influence on the decisions. The first position cannot be checked, because only one condition
+ever had it. [Details](results.md#speaking-and-the-first-trial)
 
 ### What speaks for the method
 
@@ -87,10 +89,13 @@ People spoke at all three n-back levels, and still the Kalman model calls more t
 
 | No task | 1-back | 2-back | 3-back |
 |---|---|---|---|
-| 25% | 43% | 55% | 73% |
+| 25% | 43% | 53% | 67% |
 
-3-back lies 29 percentage points above 1-back (95% interval 16 to 43). In the dataset, the model very likely reacts to
-more than speaking.
+3-back lies 24 percentage points above 1-back (95% interval 12 to 36). This holds for the short windows of the webcam
+application. With whole trials, as in the paper, the rise is 10 points (-6 to 26) with one model per condition and 18
+(4 to 31) with one model for all trials. The step from no task to 1-back, where speaking starts, is of similar size or
+larger. The dataset suggests that the model reacts to more than speaking, but does not prove it.
+[Details](results.md#speaking-and-the-first-trial)
 
 ## The experiment
 
@@ -161,7 +166,7 @@ Additional results, marked as such:
 
 - Kosch and both B-spline models, with the published thresholds and with thresholds fitted on the dataset. **A ranking
   is not possible.** In the simulation, both B-spline models call every trial low with the published thresholds, and
-  Kosch calls every trial high. With fitted thresholds, it would take about 75 to 100 people for an 80% chance to show
+  Kosch calls every trial high. With fitted thresholds, it would take about 30 to 40 people for an 80% chance to show
   that Kalman is better.
 - The decisions per second, as the application shows them, and the share of withheld answers per condition.
 - Three rules that never look at the eyes: head movement only, lost samples only, always the same answer. In Phase 2A,
@@ -174,10 +179,10 @@ The right half assumes that the effect is only half as large.
 
 | Test people | Test 1 | Test 2* | Test 1, half the effect | Test 2*, half the effect |
 |---|---|---|---|---|
-| 5 | 46% | 21% | 29% | 12% |
-| 10 | 92% | 62% | 67% | 33% |
-| **15** | **99%** | **85%** | **86%** | **51%** |
-| 20 | > 99% | 94% | 94% | 65% |
+| 5 | 45% | 21% | 28% | 10% |
+| 10 | 88% | 58% | 60% | 27% |
+| **15** | **98%** | **80%** | **80%** | **41%** |
+| 20 | > 99% | 92% | 90% | 54% |
 
 \* The dataset has no `repeat` condition. 1-back stands in for it: it also needs speaking but is harder, so the real
 difference should be larger.
@@ -236,17 +241,22 @@ The number of excluded people is reported. If the application does not work for 
 The steps build on each other, except step 6, which only has to be finished before step 8. New code goes into a package
 `src/study/`, so that Phase 2A and 2B stay as they are. All existing tests have to pass after every step.
 
-### 1. Correct the reports
+### 1. Correct the reports (done)
 
-`docs/results.md` does not mention that the low workload trials were silent and always first. The simulations behind this
-plan also have to become part of the project.
+`docs/results.md` did not mention that the low workload trials were silent and always first. The simulations behind this
+plan also had to become part of the project.
 
-- **Files:** `src/evaluation/diagnostics.py`, new `src/evaluation/webcam_simulation.py`, `src/main.py` (command
-  `simulate-study`), `docs/results.md`, `docs/paper_analysis.md`
-- **Tests:** `test_diagnostics.py`: recording order from known timestamps. `test_webcam_simulation.py`: held-out people are
+- **Files:** `src/data/loader.py` (order of the recordings), `src/evaluation/report.py`, new
+  `src/evaluation/webcam_simulation.py`, `src/main.py` (command `simulate-study`), `docs/results.md`,
+  `docs/paper_analysis.md`
+- **Tests:** `test_data.py`: recording order from known timestamps. `test_webcam_simulation.py`: held-out people are
   never used for training, and a model that guesses succeeds in at most 5% of the simulated studies
 - **Done when:** the command repeats the tables of this plan within 3 percentage points, and the report names both
   cues
+- **Result:** the report names both cues. The first version of the tables was **not** repeated within 3 points,
+  because it relied on a single random draw of the noise that turned out favorable. With the average of four draws,
+  3-back is called high in 67% of the trials instead of 73%, and the chance that test 2 succeeds with 15 people is
+  80% instead of 85%. If the effect is half as large, it is 41% instead of 51%. This plan now contains the new values
 
 ### 2. Speech check
 
@@ -260,8 +270,8 @@ movement of the gaze point that goes with the mouth is an error.
   gives none. `test_live.py`: older recordings stay readable
 - **Done when:** the shift per spoken digit is known for all three gaze calculations, from at least 20 digits
 - **Decision:** a calculation passes if the shift is at most **10% of the screen height** (18 mm on the laptop used so
-  far). In the table above, shifts of that size raise the share of low workload trials called high by 6 percentage
-  points, and shifts twice as large by 26. If no calculation passes, step 3 has to find one. If that fails too,
+  far). In the table above, shifts of that size raise the share of low workload trials called high by 3 percentage
+  points, and shifts twice as large by 25. If no calculation passes, step 3 has to find one. If that fails too,
   answers are given by pressing a key instead of speaking
 
 ### 3. Steadier vertical gaze
@@ -278,7 +288,7 @@ position from points of the upper face, and a support for the chin.
   recordings
 - **Done when:** in six trials without a task on two different days, the gaze follows at least **70% of the vertical
   movement**, with at most 3 degrees of error after a block. In the simulation, balanced accuracy (no task against all
-  three n-back levels) is 0.66 with the full vertical movement, 0.64 with 70% and 0.60 with 29%. After two rounds of
+  three n-back levels) is 0.65 with the full vertical movement, 0.65 with 70% and 0.60 with 29%. After two rounds of
   changes, the best calculation is kept and its numbers are reported
 
 ### 4. Run the experiment in the application
@@ -380,15 +390,15 @@ One page per session and one for the whole study, written by a command as plain 
 
 ## Where the numbers come from
 
-Unless stated otherwise, the numbers were computed for this plan from the dataset of Kosch et al.: slow trials reduced to
-30 Hz with simulated noise of 1% of the screen width, windows of 8 s, one decision per trial, each of the 17 people held
-out once. For the number of test people, people and trials were drawn at random from these results. For speaking, each
-digit moved the vertical gaze for 0.4 s, once every 2.5 s. The movement of the chin was simulated with the face model of
-`gazetimation` and the calibration of the [third session](webcam.md#sessions-with-a-person). Shares of the same trials
-differ slightly between two tables (23% and 25%), because the noise was drawn anew.
+Unless stated otherwise, `python3.13 -m src.main simulate-study` computes the numbers from the dataset of Kosch et al.
+([all tables](results/study_simulation.md)): slow trials reduced to 30 Hz with simulated noise of 1% of the screen
+width, windows of 8 s, one decision per trial, each of the 17 people held out once, average of four random draws of the
+noise. For the number of test people, people and trials were drawn at random from these results. For speaking, a digit
+moved the vertical gaze once every 2.5 s. The movement of the chin was simulated with the face model of `gazetimation`
+and the calibration of the [third session](webcam.md#sessions-with-a-person).
 
-Real webcam gaze has more errors than this, so 15 people is a lower limit and not a guarantee. The scripts were
-temporary. Step 1 makes them part of the project.
+Real webcam gaze has more errors than this, and the numbers rest on 17 people. 15 test people are therefore a lower
+limit and not a guarantee.
 
 Sources: [Dell'Acqua et al. (2025)](https://doi.org/10.3390/bdcc9110288),
 [Kosch et al. (2018)](https://doi.org/10.1145/3173574.3174010), and for the rating Paas (1992), *Journal of Educational

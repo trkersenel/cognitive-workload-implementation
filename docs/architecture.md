@@ -67,6 +67,7 @@ flowchart LR
 | `src/evaluation/diagnostics.py` | Control experiments and sensitivity checks |
 | `src/evaluation/report.py` | Result tables next to the published scores |
 | `src/evaluation/live_models.py` | Trains and validates the models for webcam conditions, decides which may be used |
+| `src/evaluation/webcam_simulation.py` | Simulates the study of Phase 2C on the dataset |
 | `src/eye_tracking/cameras.py` | Finds the built-in camera, also when a phone is connected |
 | `src/eye_tracking/webcam.py` | Camera access, timestamps, reconnecting |
 | `src/eye_tracking/gaze_estimation.py` | Frame to gaze point, in camera pixels |

@@ -6,9 +6,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass, fields
 
 import numpy as np
+from scipy.stats import t as student_t
 from sklearn.metrics import confusion_matrix
 
-from src.contracts import WorkloadLevel
+from src.contracts import FloatArray, WorkloadLevel
 
 
 @dataclass(frozen=True)
@@ -90,3 +91,20 @@ def average(metrics: Sequence[Metrics]) -> Metrics:
     return Metrics(
         **{f.name: float(np.mean([getattr(m, f.name) for m in metrics])) for f in fields(Metrics)}
     )
+
+
+def mean_interval(values: FloatArray, confidence: float = 0.95) -> tuple[FloatArray, FloatArray]:
+    """Return the interval of a mean over people, from the t distribution.
+
+    Args:
+        values: One value per person along the last axis.
+        confidence: Probability that such an interval contains the true mean.
+    """
+    values = np.asarray(values, dtype=np.float64)
+    people = values.shape[-1]
+    if people < 2:
+        raise ValueError("An interval needs at least two people")
+    error = values.std(axis=-1, ddof=1) / people**0.5
+    half = student_t.ppf((1 + confidence) / 2, people - 1) * error
+    mean = values.mean(axis=-1)
+    return mean - half, mean + half

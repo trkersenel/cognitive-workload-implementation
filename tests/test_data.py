@@ -20,6 +20,7 @@ from src.data.loader import (
     build_dataset_report,
     load_dataset,
     read_recording,
+    read_recording_order,
 )
 from src.data.preprocessing import (
     MissingSamples,
@@ -127,6 +128,27 @@ def test_malformed_file_is_rejected(raw_dir, small_config):
     (raw_dir / "data" / "p1" / "c_0_s.txt").write_text("not\tgaze\n")
     with pytest.raises(DatasetError, match="c_0_s"):
         load_dataset(raw_dir, small_config, Clock.ROWS)
+
+
+def test_recording_order_comes_from_the_timestamps(tmp_path, config):
+    folder = tmp_path / "data" / "p1"
+    folder.mkdir(parents=True)
+    starts = {"c_2_s": 5_000_000, "c_0_s": 1_000_000, "c_1_f": 90_000_000, "r_3_f": 70, "r_0_s": 9}
+    for name, start in starts.items():
+        lines = [row(i, 1, 1, time_us=start + 4000 * i) for i in range(3)]
+        (folder / f"{name}.txt").write_text("\n".join(lines))
+    order = read_recording_order(tmp_path, config)
+    positions = {(t.trajectory, t.speed, t.n_back): t.position for t in order.itertuples()}
+    assert positions == {
+        ("circular", "slow", 0): 1,
+        ("circular", "slow", 2): 2,
+        ("circular", "fast", 1): 3,
+        ("rectangular", "slow", 0): 1,
+        ("rectangular", "fast", 3): 2,
+    }
+    (folder / "c_0_s.txt").write_text("no timestamp")
+    with pytest.raises(DatasetError, match="c_0_s"):
+        read_recording_order(tmp_path, config)
 
 
 def test_missing_dataset_explains_what_to_do(tmp_path, small_config):

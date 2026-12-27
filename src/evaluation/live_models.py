@@ -144,6 +144,39 @@ def add_noise(trial: Trial, noise: float, screen_width: float, rng: np.random.Ge
     return replace(trial, gaze=GazeSegment(trial.gaze.timestamps_s, xy, trial.gaze.space))
 
 
+def load_slow_trials(raw_dir: Path, config: Config) -> list[Trial]:
+    """Load the trials that the live models learn from, still at 250 Hz."""
+    variant = read_variant(VARIANT, config)
+    trials = preprocess(load_dataset(raw_dir, config, variant.clock), variant)
+    return [trial for trial in trials if trial.speed is TargetSpeed.SLOW]
+
+
+def path_range(trial: Trial) -> FloatArray:
+    """Return the smallest and largest target coordinates, which set the scale of all windows."""
+    return np.array([trial.target_xy.min(axis=0), trial.target_xy.max(axis=0)])
+
+
+def window_features(
+    estimator: WorkloadEstimator, webcam_trial: Trial, scale_xy: FloatArray, config: Config
+) -> list[FloatArray]:
+    """Compute the features of all windows of a trial.
+
+    Args:
+        estimator: Model whose features are needed. It does not have to be trained.
+        webcam_trial: Trial that looks like webcam input: 30 Hz, with gaze noise.
+        scale_xy: ``path_range`` of the whole trial.
+        config: Configuration returned by ``live_config``.
+    """
+    windows = sliding_windows(
+        webcam_trial, config.get("realtime.window_s"), config.get("realtime.step_s")
+    )
+    frames = config.get("realtime.smoothing_frames")
+    return [
+        extract_window_features(estimator, window.gaze, window.target_xy, scale_xy, frames)
+        for window in windows
+    ]
+
+
 def build_features(
     name: str, noise: float, trials: Sequence[Trial], config: Config
 ) -> tuple[FloatArray, FloatArray, FloatArray]:
@@ -160,25 +193,14 @@ def build_features(
     """
     rng = np.random.default_rng(config.get("random_seed"))
     estimator = create_estimator(name, config)
-    width = config.get("dataset.screen_size_px")[0]
+    rate_hz, width = config.get("realtime.rate_hz"), config.get("dataset.screen_size_px")[0]
     features, labels, participants = [], [], []
     for trial in trials:
-        noisy = add_noise(resample(trial, config.get("realtime.rate_hz")), noise, width, rng)
-        scale = np.array([trial.target_xy.min(axis=0), trial.target_xy.max(axis=0)])
-        for window in sliding_windows(
-            noisy, config.get("realtime.window_s"), config.get("realtime.step_s")
-        ):
-            features.append(
-                extract_window_features(
-                    estimator,
-                    window.gaze,
-                    window.target_xy,
-                    scale,
-                    config.get("realtime.smoothing_frames"),
-                )
-            )
-            labels.append(int(trial.workload))
-            participants.append(trial.participant_id)
+        noisy = add_noise(resample(trial, rate_hz), noise, width, rng)
+        windows = window_features(estimator, noisy, path_range(trial), config)
+        features += windows
+        labels += [int(trial.workload)] * len(windows)
+        participants += [trial.participant_id] * len(windows)
     return np.stack(features), np.array(labels), np.array(participants)
 
 
@@ -220,9 +242,7 @@ _worker_config: Config
 def _start_worker(raw_dir: Path, config: Config) -> None:
     global _worker_trials, _worker_config
     threadpool_limits(1)  # the processes already use all fast cores
-    variant = read_variant(VARIANT, config)
-    trials = preprocess(load_dataset(raw_dir, config, variant.clock), variant)
-    _worker_trials = [trial for trial in trials if trial.speed is TargetSpeed.SLOW]
+    _worker_trials = load_slow_trials(raw_dir, config)
     _worker_config = config
 
 

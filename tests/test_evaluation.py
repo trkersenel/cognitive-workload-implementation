@@ -9,6 +9,7 @@ from src.evaluation.metrics import (
     compute_metrics,
     count_confusion,
     majority_baseline,
+    mean_interval,
     metrics_from_confusion,
 )
 
@@ -57,6 +58,17 @@ def test_average_is_taken_per_score():
     wrong = metrics_from_confusion(Confusion(0, 1, 1, 0))
     assert average([perfect, wrong]).accuracy == 0.5
     assert average([perfect, wrong]).mcc == 0
+
+
+def test_interval_of_a_mean_over_people():
+    # t(0.975, 4) = 2.7764, standard error = sqrt(2.5 / 5)
+    low, high = mean_interval(np.array([1.0, 2, 3, 4, 5]))
+    assert (low, high) == (pytest.approx(3 - 1.9632, abs=1e-3), pytest.approx(3 + 1.9632, abs=1e-3))
+    studies = np.random.default_rng(0).normal(0.3, 1, (4000, 8))
+    low, high = mean_interval(studies)
+    assert np.mean((low < 0.3) & (0.3 < high)) == pytest.approx(0.95, abs=0.015)
+    with pytest.raises(ValueError):
+        mean_interval(np.array([1.0]))
 
 
 def test_folds_separate_participants_and_use_every_trial_once(make_trials):

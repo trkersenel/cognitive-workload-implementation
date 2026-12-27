@@ -302,6 +302,7 @@ With the library's own fit, the port returns the same numbers as the original co
   confidence per frame. It is not a probability.
 - Without a secondary task, a session has no true workload label. Nothing here can check a prediction then.
 - The dataset has only 17 participants, and the cues found in [Phase 2A](results.md#what-the-models-may-really-measure)
-  apply to it. The live models use the controlled variant and slow trials, which avoid the two known ones.
+  apply to it. The live models use the controlled variant and slow trials, which avoid two of them. The other two
+  remain: in the dataset, low workload trials were always silent and always came first.
 - Newer MediaPipe versions send usage statistics to Google. `requirements.txt` pins 0.10.33, which does not.
 - This is experimental research software, not a medical or safety device.

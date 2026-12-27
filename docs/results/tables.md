@@ -56,6 +56,26 @@ Configuration 8569643205f4
 | sinusoidal-slow | 0.47 | 0.33 | 0.29 | 0.22 | 0.28 | 0.27 |
 | sinusoidal-fast | 0.88 | 0.75 | 0.61 | 0.61 | 0.60 | 0.52 |
 
+### Slow trials called high, by difficulty of the task
+
+People spoke in every trial with a task and were silent without one, so only the last column
+cannot come from speaking. Differences have 95% intervals over the participants.
+
+| Model | Trained on | No task | 1-back | 2-back | 3-back | 1-back minus no task | 3-back minus 1-back |
+|---|---|---|---|---|---|---|---|
+| Kosch | one condition | 35% | 75% | 78% | 78% | 0.39 [0.20, 0.59] | 0.04 [-0.11, 0.19] |
+| Kalman | one condition | 43% | 59% | 80% | 69% | 0.16 [-0.04, 0.35] | 0.10 [-0.08, 0.28] |
+| B-spline | one condition | 2% | 18% | 31% | 33% | 0.16 [0.01, 0.31] | 0.16 [0.01, 0.31] |
+| B-spline, trained threshold | one condition | 8% | 22% | 25% | 31% | 0.14 [-0.01, 0.29] | 0.10 [-0.03, 0.23] |
+| B-spline adaptive | one condition | 4% | 18% | 27% | 31% | 0.14 [-0.02, 0.30] | 0.14 [0.00, 0.27] |
+| B-spline adaptive, trained thresholds | one condition | 8% | 22% | 31% | 33% | 0.14 [0.00, 0.27] | 0.12 [-0.04, 0.28] |
+| Kosch | all trials | 63% | 90% | 88% | 88% | 0.27 [0.14, 0.41] | -0.02 [-0.13, 0.09] |
+| Kalman | all trials | 29% | 53% | 55% | 57% | 0.24 [0.03, 0.44] | 0.04 [-0.08, 0.16] |
+| B-spline | all trials | 2% | 18% | 31% | 33% | 0.16 [0.01, 0.31] | 0.16 [0.01, 0.31] |
+| B-spline, trained threshold | all trials | 16% | 29% | 43% | 41% | 0.14 [-0.06, 0.34] | 0.12 [-0.06, 0.30] |
+| B-spline adaptive | all trials | 4% | 18% | 27% | 31% | 0.14 [-0.02, 0.30] | 0.14 [0.00, 0.27] |
+| B-spline adaptive, trained thresholds | all trials | 16% | 31% | 41% | 49% | 0.16 [-0.05, 0.36] | 0.18 [-0.03, 0.38] |
+
 ### MCC per held-out participant, all trials
 
 | Participant | Kosch | Kalman | B-spline | B-spline, trained threshold | B-spline adaptive | B-spline adaptive, trained thresholds |
@@ -165,6 +185,26 @@ Configuration 8569643205f4
 | rectangular-fast | 0.63 | 0.45 | 0.11 | 0.30 | 0.06 | 0.30 |
 | sinusoidal-slow | 0.31 | 0.30 | 0.22 | 0.28 | 0.22 | 0.21 |
 | sinusoidal-fast | 1.00 | 0.81 | 0.63 | 0.62 | 0.60 | 0.66 |
+
+### Slow trials called high, by difficulty of the task
+
+People spoke in every trial with a task and were silent without one, so only the last column
+cannot come from speaking. Differences have 95% intervals over the participants.
+
+| Model | Trained on | No task | 1-back | 2-back | 3-back | 1-back minus no task | 3-back minus 1-back |
+|---|---|---|---|---|---|---|---|
+| Kosch | one condition | 55% | 67% | 76% | 78% | 0.12 [-0.04, 0.28] | 0.12 [-0.03, 0.27] |
+| Kalman | one condition | 22% | 51% | 59% | 61% | 0.29 [0.11, 0.47] | 0.10 [-0.06, 0.26] |
+| B-spline | one condition | 2% | 14% | 22% | 22% | 0.12 [0.01, 0.22] | 0.08 [-0.06, 0.22] |
+| B-spline, trained threshold | one condition | 6% | 20% | 27% | 29% | 0.14 [0.03, 0.24] | 0.10 [-0.06, 0.26] |
+| B-spline adaptive | one condition | 2% | 12% | 20% | 18% | 0.10 [-0.00, 0.20] | 0.06 [-0.05, 0.17] |
+| B-spline adaptive, trained thresholds | one condition | 4% | 16% | 24% | 20% | 0.12 [0.03, 0.20] | 0.04 [-0.08, 0.16] |
+| Kosch | all trials | 98% | 92% | 100% | 94% | -0.06 [-0.17, 0.05] | 0.02 [-0.09, 0.13] |
+| Kalman | all trials | 24% | 43% | 57% | 61% | 0.20 [0.05, 0.35] | 0.18 [0.04, 0.31] |
+| B-spline | all trials | 2% | 14% | 22% | 22% | 0.12 [0.01, 0.22] | 0.08 [-0.06, 0.22] |
+| B-spline, trained threshold | all trials | 16% | 33% | 45% | 35% | 0.18 [-0.01, 0.36] | 0.02 [-0.16, 0.20] |
+| B-spline adaptive | all trials | 2% | 12% | 20% | 18% | 0.10 [-0.00, 0.20] | 0.06 [-0.05, 0.17] |
+| B-spline adaptive, trained thresholds | all trials | 25% | 45% | 59% | 53% | 0.20 [-0.02, 0.42] | 0.08 [-0.08, 0.23] |
 
 ### MCC per held-out participant, all trials
 
@@ -336,3 +376,46 @@ explanation of the remaining gap. No setting was changed because of it.
 | kosch.standardize = True | 0.028 |
 | keep the first 24 s instead of the last | 0.064 |
 | keep all 26 s | 0.038 |
+
+## Order of the recordings
+
+Number of sessions, from the timestamps in the files. A session is one participant with one
+trajectory and has seven trials.
+
+| Trial | Position 1 | Position 2 | Position 3 | Position 4 | Position 5 | Position 6 | Position 7 |
+|---|---|---|---|---|---|---|---|
+| No task, slow | 51 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 1-back, fast | 0 | 9 | 6 | 9 | 14 | 3 | 10 |
+| 1-back, slow | 0 | 12 | 9 | 12 | 4 | 9 | 5 |
+| 2-back, fast | 0 | 9 | 3 | 5 | 9 | 13 | 12 |
+| 2-back, slow | 0 | 6 | 12 | 3 | 10 | 9 | 11 |
+| 3-back, fast | 0 | 3 | 12 | 9 | 5 | 12 | 10 |
+| 3-back, slow | 0 | 12 | 9 | 13 | 9 | 5 | 3 |
+
+### Slow trials with a task called high, early and late in a session, `as_published`
+
+One model per condition. Trials without a task cannot be compared like this, because they
+always came first.
+
+| Model | Positions 2 to 4 | Positions 5 to 7 | Late minus early |
+|---|---|---|---|
+| Kosch | 76% | 76% | 0.01 [-0.19, 0.20] |
+| Kalman | 72% | 79% | 0.08 [-0.08, 0.23] |
+| B-spline | 35% | 35% | -0.00 [-0.14, 0.14] |
+| B-spline, trained threshold | 37% | 30% | -0.07 [-0.19, 0.06] |
+| B-spline adaptive | 33% | 30% | -0.03 [-0.11, 0.06] |
+| B-spline adaptive, trained thresholds | 38% | 36% | -0.01 [-0.15, 0.12] |
+
+### Slow trials with a task called high, early and late in a session, `controlled`
+
+One model per condition. Trials without a task cannot be compared like this, because they
+always came first.
+
+| Model | Positions 2 to 4 | Positions 5 to 7 | Late minus early |
+|---|---|---|---|
+| Kosch | 78% | 67% | -0.11 [-0.27, 0.06] |
+| Kalman | 59% | 64% | 0.05 [-0.07, 0.17] |
+| B-spline | 30% | 21% | -0.10 [-0.32, 0.13] |
+| B-spline, trained threshold | 39% | 26% | -0.13 [-0.29, 0.02] |
+| B-spline adaptive | 25% | 18% | -0.07 [-0.21, 0.08] |
+| B-spline adaptive, trained thresholds | 33% | 22% | -0.11 [-0.28, 0.06] |

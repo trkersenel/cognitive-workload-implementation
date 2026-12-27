@@ -7,8 +7,9 @@ from collections.abc import Iterable, Sequence
 import numpy as np
 import pandas as pd
 
+from src.contracts import FloatArray, TargetSpeed
 from src.evaluation.experiments import ExperimentResult, Protocol, compare_models
-from src.evaluation.metrics import Metrics
+from src.evaluation.metrics import Metrics, mean_interval
 
 LABELS = {
     "kosch": "Kosch",
@@ -19,6 +20,9 @@ LABELS = {
     "bspline_adaptive_trained": "B-spline adaptive, trained thresholds",
 }
 SCORES = ("accuracy", "precision", "recall", "f1", "mcc")
+LEVELS = {0: "No task", 1: "1-back", 2: "2-back", 3: "3-back"}
+MIDDLE_POSITION = 4  # of the seven trials in a session
+LEVEL_HEADER = (*LEVELS.values(), "1-back minus no task", "3-back minus 1-back")
 
 # Accuracy, precision, recall, F1 and MCC as printed in the paper.
 PUBLISHED_TABLE_1 = {
@@ -63,6 +67,27 @@ def mcc_interval(result: ExperimentResult, seed: int = 0, draws: int = 5000) -> 
     return float(low), float(high)
 
 
+def with_interval(values: FloatArray | pd.Series) -> str:
+    """Format the mean over people with its 95% interval."""
+    low, high = mean_interval(values)
+    return f"{np.mean(values):.2f} [{low:.2f}, {high:.2f}]"
+
+
+def level_cells(decisions: pd.DataFrame, answer: str) -> list[str]:
+    """Fill the columns of ``LEVEL_HEADER``: how often a model answered "high" at each task level.
+
+    Args:
+        decisions: One row per trial with the columns participant and n_back.
+        answer: Column with the decision, 1 for high workload.
+    """
+    shares = decisions.pivot_table(index="participant", columns="n_back", values=answer)
+    return [
+        *(f"{shares[level].mean():.0%}" for level in LEVELS),
+        with_interval(shares[1] - shares[0]),
+        with_interval(shares[3] - shares[1]),
+    ]
+
+
 def _scores(metrics: Metrics) -> list[float]:
     return [getattr(metrics, name) for name in SCORES]
 
@@ -103,6 +128,66 @@ def condition_table(results: Sequence[ExperimentResult]) -> str:
         for condition in PUBLISHED_TABLE_1
     ]
     return markdown_table(("Condition", *(LABELS[name] for name in names)), rows)
+
+
+def _slow_predictions(
+    results: Sequence[ExperimentResult], protocol: Protocol
+) -> dict[str, pd.DataFrame]:
+    """Collect the decisions on all slow trials for each model, one row per trial."""
+    found: dict[str, list[pd.DataFrame]] = {}
+    for result in results:
+        # The fast conditions borrow the slow trials without a task, which would then count twice.
+        borrowed = (result.condition or "").endswith(TargetSpeed.FAST.value)
+        if result.protocol is protocol and not borrowed:
+            rows = result.predictions
+            found.setdefault(result.estimator, []).append(
+                rows[rows["speed"] == TargetSpeed.SLOW.value]
+            )
+    return {name: pd.concat(parts) for name, parts in found.items()}
+
+
+def level_table(results: Sequence[ExperimentResult]) -> str:
+    """Share of slow trials called high at each task level."""
+    rows = [
+        (LABELS[name], trained_on, *level_cells(decisions, "predicted"))
+        for protocol, trained_on in (
+            (Protocol.PER_CONDITION, "one condition"),
+            (Protocol.ALL_TRIALS, "all trials"),
+        )
+        for name, decisions in _slow_predictions(results, protocol).items()
+    ]
+    return markdown_table(("Model", "Trained on", *LEVEL_HEADER), rows)
+
+
+def order_table(order: pd.DataFrame) -> str:
+    """In how many sessions each kind of trial was recorded first, second and so on."""
+    counts = pd.crosstab([order["n_back"], order["speed"]], order["position"])
+    rows = [
+        (f"{LEVELS[n_back]}, {speed}", *map(int, row))
+        for (n_back, speed), row in zip(counts.index, counts.to_numpy())
+    ]
+    return markdown_table(("Trial", *(f"Position {p}" for p in counts.columns)), rows)
+
+
+def position_table(results: Sequence[ExperimentResult], order: pd.DataFrame) -> str:
+    """Share of slow trials with a task called high, early and late in a session."""
+    rows = []
+    for name, decisions in _slow_predictions(results, Protocol.PER_CONDITION).items():
+        keys = ["participant", "trajectory", "speed", "n_back"]
+        found = decisions.merge(order, on=keys, validate="one_to_one")
+        found = found[found["n_back"] > 0]
+        late = found["position"] > MIDDLE_POSITION
+        shares = found.pivot_table(index="participant", columns=late, values="predicted").dropna()
+        rows.append(
+            (
+                LABELS[name],
+                f"{shares[False].mean():.0%}",
+                f"{shares[True].mean():.0%}",
+                with_interval(shares[True] - shares[False]),
+            )
+        )
+    header = ("Model", "Positions 2 to 4", "Positions 5 to 7", "Late minus early")
+    return markdown_table(header, rows)
 
 
 def participant_table(results: Sequence[ExperimentResult]) -> str:
@@ -198,9 +283,17 @@ def diagnostics_tables(table: pd.DataFrame) -> str:
 
 
 def build_report(
-    results: dict[str, Sequence[ExperimentResult]], diagnostics: pd.DataFrame | None
+    results: dict[str, Sequence[ExperimentResult]],
+    diagnostics: pd.DataFrame | None,
+    order: pd.DataFrame | None = None,
 ) -> str:
-    """Write all tables. Scores are means over participants unless a table says otherwise."""
+    """Write all tables. Scores are means over participants unless a table says otherwise.
+
+    Args:
+        results: Output of ``load_results`` for each dataset variant.
+        diagnostics: Output of ``run_diagnostics``.
+        order: Output of ``read_recording_order``.
+    """
     parts = [
         "# Result tables\n",
         "Generated by `python3.13 -m src.main report`. Do not edit. "
@@ -216,6 +309,10 @@ def build_report(
             table_1(found),
             "### MCC per trajectory and speed\n",
             condition_table(found),
+            "### Slow trials called high, by difficulty of the task\n",
+            "People spoke in every trial with a task and were silent without one, so only the last column",
+            "cannot come from speaking. Differences have 95% intervals over the participants.\n",
+            level_table(found),
             "### MCC per held-out participant, all trials\n",
             participant_table(found),
             "### Confusion matrices, all trials\n",
@@ -227,4 +324,18 @@ def build_report(
         ]
     if diagnostics is not None:
         parts += ["## Control experiments\n", diagnostics_tables(diagnostics)]
+    if order is not None:
+        parts += [
+            "## Order of the recordings\n",
+            "Number of sessions, from the timestamps in the files. A session is one participant with one",
+            "trajectory and has seven trials.\n",
+            order_table(order),
+        ]
+        for variant, found in results.items():
+            parts += [
+                f"### Slow trials with a task called high, early and late in a session, `{variant}`\n",
+                "One model per condition. Trials without a task cannot be compared like this, because they",
+                "always came first.\n",
+                position_table(found, order),
+            ]
     return "\n".join(parts)

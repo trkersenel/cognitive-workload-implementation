@@ -8,6 +8,10 @@ The dataset contains two cues that reveal the label without measuring pursuit qu
 
 The controls keep the whole pipeline and remove the information about workload. A score above zero
 must then come from the cue. The remaining checks change one assumption at a time.
+
+Two more cues cannot be removed, because they hold for every single trial: people were silent and at the
+start of a session in all low workload trials. ``src.evaluation.report`` therefore compares only trials with a
+task, by difficulty and by position.
 """
 
 from __future__ import annotations

@@ -27,7 +27,7 @@ SECTIONS = (
     "webcam",
     "calibration",
     "realtime",
-)
+)  # "study" is missing here, because sessions recorded before it existed must stay readable
 
 
 class ConfigError(ValueError):
