@@ -48,11 +48,31 @@ uses. To use another one, set `webcam.camera` to a part of its name.
 
 Keys: space continues, `R` repeats the calibration, Escape or `Q` quits.
 
+### Speech check
+
+`gazetimation` finds the head position from six points of the face, three of which are the chin and the corners of the
+mouth. Speaking alone may therefore move the gaze point. This matters, because in the dataset only high workload trials
+contained speaking. The check measures it in about three minutes and needs neither the dataset nor `train-live`:
+
+```bash
+python3.13 -m src.main speech-check
+```
+
+1. Calibrate as usual.
+2. Look at the middle of the screen in four parts of 30 s. A digit appears there and changes every 2 s.
+3. Stay silent in the first and third part. In the second and fourth, say each digit aloud, in your own language.
+
+The eyes stay at the same place, so a gaze point that moves with the mouth is wrong. The result is the typical shift per
+spoken digit for all three gaze calculations, without the movement that also happens in silence. Up to 10% of the
+screen height is accepted ([how it is measured, and why 10%](phase_2c_plan.md#2-speech-check-ready-not-yet-run-with-a-person)).
+No sound is recorded. `speech-check --session recordings/<session>` evaluates a recording again.
+
 `python3.13 -m src.main replay recordings/<session>` runs a recording through the models again and compares
 all decisions. `python3.13 -m src.main performance recordings/<session>` prints its figures.
 
-**Privacy.** Images stay in memory and are never sent anywhere. A session stores gaze coordinates, not
-images, in `recordings/`, which git ignores. Raw video is only recorded with `webcam.record_video: true`.
+**Privacy.** Images stay in memory and are never sent anywhere. A session stores numbers, not images, in `recordings/`,
+which git ignores: the gaze, the head position, eight points of the face and the opening of the mouth. Raw video is only
+recorded with `webcam.record_video: true`, and sound never.
 
 ## How it works
 
@@ -124,10 +144,11 @@ eyes are lost for more than 0.5 s, if the head moved, if fewer than 80% of a win
 outside the range of the training data, or if the votes are tied.
 
 **Recording.** Each session has a folder with `session.json` (settings, calibration, models), `samples.csv`,
-`stimulus.csv`, `trials.csv` and `predictions.csv`. Each sample also holds the head pose, the position of the iris
-and the arrow of `gazetimation`, so the gaze calculations can be compared later on the same recording. A replay gave
-the same decisions and scores, for all 196 decisions of a simulated session and all 68 of the third session with a
-person.
+`stimulus.csv`, `trials.csv` and `predictions.csv`. Each sample also holds the head pose, the position of the iris,
+the arrow of `gazetimation`, the eight face points it is computed from and the opening of the mouth, so other gaze
+calculations can be tried later on the same recording. A replay gave the same decisions and scores, for all 196
+decisions of a simulated session and all 68 of the third session with a person. Recordings made before the face points
+were added stay readable.
 
 ## Which models can be used
 
@@ -297,6 +318,8 @@ With the library's own fit, the port returns the same numbers as the original co
 - **Head movements after calibration shift the gaze**, even those too small for the warning.
 - **Vertical gaze is weak.** In the best session with a person, the default calculation followed only 29% of the
   vertical movement. This pushes the estimate towards "low".
+- **Speaking may move the gaze point** of the default calculation. The [speech check](#speech-check) measures how much.
+  There is no result yet.
 - The Kalman model scales gaze with the range of the target, as in the paper. It needs to know the target.
 - `confidence` is how far the eyes are open, from 0 to 1, because neither MediaPipe nor `gazetimation` reports a
   confidence per frame. It is not a probability.

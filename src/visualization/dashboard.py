@@ -177,6 +177,16 @@ def draw_target(canvas: Image, xy: Sequence[float], progress: float | None = Non
         cv2.ellipse(canvas, center, (22, 22), -90, 0, 360 * progress, GAZE, 3, cv2.LINE_AA)
 
 
+def draw_digit(canvas: Image, digit: int) -> None:
+    """Draw a digit to look at in the middle of the screen, about 7 mm high on a laptop."""
+    import cv2
+
+    style = (cv2.FONT_HERSHEY_SIMPLEX, 1.6)
+    (width, height), _ = cv2.getTextSize(str(digit), *style, 3)
+    corner = ((canvas.shape[1] - width) // 2, (canvas.shape[0] + height) // 2)
+    cv2.putText(canvas, str(digit), corner, *style, TARGET, 3, cv2.LINE_AA)
+
+
 def _draw_camera(
     canvas: Image, preview: Image | None, left: int, top: int, size: tuple[int, int]
 ) -> Image:
@@ -218,7 +228,7 @@ def draw_head_guide(
     head: HeadPlace | None,
     correction: str,
 ) -> None:
-    """Draw the screen that brings the head into place.
+    """Draw the screen that brings the head into place, with instructions below. The first line stands out.
 
     The dashed outline is where the head has to be, the thin one where it is. Both are green once the
     head is in place.
@@ -234,7 +244,8 @@ def draw_head_guide(
     status = correction or "your head is in place"
     _write_centered(canvas, status, top + size[1] + 45, 0.9, color)
     for number, line in enumerate(lines):
-        _write_centered(canvas, line, top + size[1] + 90 + number * 32, 0.6, DIM_TEXT)
+        style = (0.9, TEXT) if number == 0 else (0.6, DIM_TEXT)
+        _write_centered(canvas, line, top + size[1] + 90 + number * 32, *style)
 
 
 def _write_centered(canvas: Image, text: str, y: int, scale: float, color: Any) -> None:

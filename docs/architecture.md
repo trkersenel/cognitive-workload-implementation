@@ -22,7 +22,7 @@ flowchart LR
     CAM[webcam] --> GAZE[gaze_estimation] --> CAL[calibration]
     CAL --> MON[WorkloadMonitor<br/>window, majority vote,<br/>green, red or gray] --> VIEW[dashboard]
     STIM[stimulus] --> SYNC[synchronization] --> MON
-    MON --> REC[(recordings)]
+    MON --> REC[(recordings)] --> SPEECH[speech check]
   end
 
   PRE --> LIVE[live_models<br/>30 Hz, noise, windows] --> MON
@@ -78,8 +78,9 @@ flowchart LR
 | `src/synchronization.py` | Target position at the time of a gaze sample, delay between target and gaze |
 | `src/realtime.py` | Sliding window, model decisions, majority vote, indicator state |
 | `src/recording.py` | Session files, reading and replaying them |
+| `src/study/gaze_quality.py` | Speech check: how far a spoken digit moves the gaze point of each calculation |
 | `src/performance.py` | Frame rate, delays, dropped frames, processor and memory |
-| `src/app.py` | Runs a session: camera check, calibration, trials |
+| `src/app.py` | Runs a session: camera check, calibration, then trials or the speech check |
 | `src/visualization/figures.py` | Result figures |
 | `src/visualization/dashboard.py` | Window and drawing of the application |
 | `src/main.py` | Command line entry point |
@@ -106,6 +107,7 @@ flowchart LR
 | Added `src/config.py` | Central parameters need one reader, and missing values must stop the run |
 | Added `src/app.py`, `stimulus.py`, `synchronization.py`, `recording.py`, `performance.py` | Phase 2B asks for each of these parts, and each can be tested without a camera |
 | Added `src/realtime.py` | The paper's sliding window and majority vote are neither eye tracking nor display |
+| Added `src/study/` | The experiment of Phase 2C extends the paper. It uses the application and stays apart from it |
 | Added `docs/` | Paper analysis, architecture and roadmap are deliverables |
 | Added `results/` | Generated output stays apart from input data and out of git. Final tables and figures are in `docs/results/` |
 | Added `pytest.ini` | Lets tests import `src` without installing the project |

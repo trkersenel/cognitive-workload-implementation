@@ -512,10 +512,36 @@ def test_head_pose_is_recorded_and_older_recordings_stay_readable(tmp_path):
     assert rows.loc[0, "head_yaw":"arrow_y"].tolist() == list(range(10))
     assert rows.loc[1, "head_yaw":"arrow_y"].isna().all()
 
-    old = rows.drop(columns=list(src.recording.FACE_COLUMNS))
-    old.to_csv(writer.folder / "samples.csv", index=False)
-    rows = read_session(writer.folder).samples
-    assert rows["head_yaw"].isna().all() and rows["camera_x"].notna().all()
+    before_head_pose = rows.loc[:, :"output_latency_ms"]
+    before_face_points = rows.loc[:, :"arrow_y"]
+    for old, known in ((before_head_pose, False), (before_face_points, True)):
+        old.to_csv(writer.folder / "samples.csv", index=False)
+        again = read_session(writer.folder).samples
+        assert list(again.columns) == list(rows.columns)
+        assert again["head_yaw"].notna()[0] == known and again["camera_x"].notna().all()
+        assert again["mouth_open"].isna().all() and again["left_pupil_y"].isna().all()
+    rows.loc[:, :"head_z"].to_csv(writer.folder / "samples.csv", index=False)
+    with pytest.raises(SessionError, match="unexpected columns"):
+        read_session(writer.folder)
+
+
+def test_mouth_and_face_points_are_recorded(tmp_path):
+    face = FaceMeasurement(*np.arange(11.0), tuple(np.arange(100.0, 116.0)))
+    with SessionWriter(tmp_path) as writer:
+        writer.write_sample("1", sample(1.0), sample(1.0), (0.5, 0.5), 0.01, 0.02, face)
+    session = read_session(writer.folder)
+    row = next(session.samples.itertuples())
+    assert row.mouth_open == 10 and (row.nose_x, row.nose_y, row.left_pupil_y) == (100, 101, 115)
+    assert src.recording.read_face(row) == face
+
+
+def test_recordings_from_before_the_study_can_still_be_used(run_session, short_config, tmp_path):
+    """Their configuration has no section for it."""
+    session = run_session([plan(short_config)])
+    values = {key: value for key, value in session.info["config"].items() if key != "study"}
+    old = replace(session, info={**session.info, "config": values})
+    assert len(session.predictions) > 0
+    assert count_differences(session.predictions, replay_session(old, tmp_path)) == 0
 
 
 # Head position

@@ -7,7 +7,8 @@ import json
 import logging
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import asdict
 from pathlib import Path
 
 import pandas as pd
@@ -36,6 +37,11 @@ from src.performance import ResourceMeter, format_summary, summarize_latency, su
 from src.performance import summarize_session
 from src.recording import SessionError, SessionWriter, count_differences, read_session, replay
 from src.stimulus import create_stimulus
+from src.study.gaze_quality import (
+    evaluate_speech_check,
+    format_speech_check,
+    plan_speech_check,
+)
 from src.visualization.dashboard import OpenCvDisplay, read_screen_info
 from src.visualization.figures import save_figures
 
@@ -191,21 +197,23 @@ def camera_check(config: Config, seconds: float) -> None:
     print(json.dumps(result, indent=2))
 
 
-def run_realtime(config: Config, args: argparse.Namespace) -> None:
-    """Run the webcam application, or the same application with simulated gaze."""
-    if args.hide_feedback:
-        config = config.with_value("realtime.show_feedback", False)
-    load_validation(PROJECT_ROOT / config.get("realtime.live_models"), config)  # fail early
-    duration = args.duration or config.get("stimulus.duration_s")
-    plans = [
-        TrialPlan(create_stimulus(config, shape, args.speed), duration, args.n_back)
-        for shape in args.trajectories
-    ]
+def record_session(
+    config: Config,
+    run: Callable[[SessionRunner], None],
+    live_models: Path | None,
+    simulate: bool,
+    reuse_calibration: bool = False,
+) -> Path:
+    """Open the camera, or simulated gaze, and a window, and record what ``run`` does with them.
+
+    Returns:
+        Folder of the recording, which is incomplete if the user stopped the session.
+    """
     recordings = PROJECT_ROOT / config.get("realtime.recordings")
     screen = read_screen_info()
     with SessionWriter(recordings) as writer:
         feed: GazeFeed
-        if args.simulate:
+        if simulate:
             feed = SimulatedFeed(time.perf_counter)
         else:
             record = config.get("webcam.record_video")
@@ -219,18 +227,48 @@ def run_realtime(config: Config, args: argparse.Namespace) -> None:
                 display,
                 writer,
                 screen,
-                PROJECT_ROOT / config.get("realtime.live_models"),
+                live_models,
                 recordings / f"calibration_{feed.source}.json",
-                args.reuse_calibration,
+                reuse_calibration,
             )
-            runner.run(plans)
+            run(runner)
         except SessionCancelled:
             logger.info("Stopped by the user")
         finally:
             if display is not None:
                 display.close()
             feed.close()
-    show_session(writer.folder)
+    return writer.folder
+
+
+def run_realtime(config: Config, args: argparse.Namespace) -> None:
+    """Run the webcam application, or the same application with simulated gaze."""
+    if args.hide_feedback:
+        config = config.with_value("realtime.show_feedback", False)
+    live_models = PROJECT_ROOT / config.get("realtime.live_models")
+    load_validation(live_models, config)  # fail early
+    duration = args.duration or config.get("stimulus.duration_s")
+    plans = [
+        TrialPlan(create_stimulus(config, shape, args.speed), duration, args.n_back)
+        for shape in args.trajectories
+    ]
+    folder = record_session(
+        config, lambda r: r.run(plans), live_models, args.simulate, args.reuse_calibration
+    )
+    show_session(folder)
+
+
+def run_speech_check(config: Config, args: argparse.Namespace) -> None:
+    """Measure how far speaking moves the gaze point, in a new recording or in an older one."""
+    folder = args.session
+    if folder is None:
+        periods = plan_speech_check(config)
+        folder = record_session(config, lambda r: r.check_speech(periods), None, args.simulate)
+    check = evaluate_speech_check(read_session(folder))
+    path = folder / "speech_check.json"
+    path.write_text(json.dumps(asdict(check), indent=2), encoding="utf-8")
+    print(format_speech_check(check))
+    logger.info("Result saved in %s", path)
 
 
 def show_session(folder: Path) -> None:
@@ -299,6 +337,11 @@ def build_parser() -> argparse.ArgumentParser:
     live.add_argument("--reuse-calibration", action="store_true")
     live.add_argument("--hide-feedback", action="store_true", help="show only the target")
     live.add_argument("--simulate", action="store_true", help="invented gaze instead of the camera")
+    speech = commands.add_parser(
+        "speech-check", help="measure how far speaking moves the gaze point (3 minutes)"
+    )
+    speech.add_argument("--session", type=Path, help="evaluate this recording, make no new one")
+    speech.add_argument("--simulate", action="store_true", help="invented gaze, never speaks")
     for name, text in (("replay", "run a recording again"), ("performance", "show its figures")):
         command = commands.add_parser(name, help=text)
         command.add_argument("session", type=Path)
@@ -334,6 +377,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             train_live(config)
         elif args.command == "camera-check":
             camera_check(config, args.seconds)
+        elif args.command == "speech-check":
+            run_speech_check(config, args)
         elif args.command == "replay":
             replay_session(config, args.session)
         elif args.command == "performance":

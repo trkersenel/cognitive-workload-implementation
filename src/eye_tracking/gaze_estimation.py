@@ -37,6 +37,7 @@ from src.eye_tracking.webcam import Frame
 # Landmarks used by gazetimation: nose tip, chin, outer eye corners, mouth corners.
 FACE_LANDMARKS = (4, 152, 263, 33, 287, 57)
 PUPIL_LANDMARKS = (468, 473)
+INNER_LIPS = (13, 14)
 # The library's 3D face model in millimetres, in the order of FACE_LANDMARKS.
 FACE_MODEL = np.array(
     [
@@ -160,7 +161,7 @@ def measure_face(
     frame_height: int,
     arrow: FloatArray,
 ) -> FaceMeasurement:
-    """Read head pose and eye position from the landmarks.
+    """Read head pose, eye position and mouth from the landmarks.
 
     Args:
         landmarks_px: Face landmarks in camera pixels, shape (478, 2).
@@ -185,8 +186,11 @@ def measure_face(
     mm_per_px = depth / frame_width
     head_xy = (corners.mean(axis=0) - (frame_width / 2, frame_height / 2)) * mm_per_px
     eye_xy = (irises - corners).mean(axis=0) * mm_per_px
-    values = (yaw, pitch, roll, *head_xy, depth, *eye_xy, *arrow)
-    return FaceMeasurement(*(float(value) for value in values))
+    upper_lip, lower_lip = landmarks_px[list(INNER_LIPS)]
+    mouth_open = np.linalg.norm(upper_lip - lower_lip) * mm_per_px
+    values = (yaw, pitch, roll, *head_xy, depth, *eye_xy, *arrow, mouth_open)
+    points = landmarks_px[list(FACE_LANDMARKS + PUPIL_LANDMARKS)].ravel()
+    return FaceMeasurement(*(float(value) for value in values), tuple(points.tolist()))
 
 
 def head_compensated_gaze(face: FaceMeasurement) -> tuple[float, float]:

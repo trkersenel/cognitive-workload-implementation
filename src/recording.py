@@ -3,8 +3,9 @@
 A session is a folder with
 
 * ``session.json``: source, configuration, calibration, models, screen, camera and performance,
-* ``trials.csv``: one row per trial with target, speed, start and end,
-* ``samples.csv``: one row per camera frame with gaze, target, validity and latency,
+* ``trials.csv``: one row per trial with target, speed, start and end, empty after a speech check,
+* ``samples.csv``: one row per camera frame with gaze, target, validity, latency, head pose, eight points of
+  the face and the opening of the mouth,
 * ``stimulus.csv``: one row per target position drawn on the screen,
 * ``predictions.csv``: one row per model decision.
 
@@ -16,7 +17,7 @@ from __future__ import annotations
 
 import csv
 import json
-from dataclasses import astuple, dataclass, fields
+from dataclasses import astuple, dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,7 @@ import pandas as pd
 
 from src.config import Config
 from src.contracts import (
+    FACE_POINTS,
     CoordinateSpace,
     FaceMeasurement,
     GazeSample,
@@ -43,6 +45,7 @@ from src.eye_tracking.head_position import (
 from src.realtime import Decision, Indicator, WorkloadMonitor
 from src.stimulus import Stimulus, create_stimulus
 
+POINT_COLUMNS = tuple(f"{name}_{axis}" for name in FACE_POINTS for axis in ("x", "y"))
 COLUMNS = {
     "trials": ("trial_id", "trajectory", "speed", "speed_px_s", "n_back", "start_s", "end_s"),
     "samples": (
@@ -69,6 +72,8 @@ COLUMNS = {
         "eye_y",
         "arrow_x",
         "arrow_y",
+        "mouth_open",
+        *POINT_COLUMNS,
     ),
     "stimulus": ("trial_id", "timestamp_s", "target_x", "target_y"),
     "predictions": (
@@ -83,7 +88,12 @@ COLUMNS = {
         "output_latency_ms",
     ),
 }
-FACE_COLUMNS = tuple(field.name for field in fields(FaceMeasurement))
+FACE_COLUMNS = COLUMNS["samples"][COLUMNS["samples"].index("head_yaw") :]
+# Columns are only ever added at the end. Older recordings stop at one of these.
+OLDER_SAMPLE_COLUMNS = tuple(
+    COLUMNS["samples"][: COLUMNS["samples"].index(last) + 1]
+    for last in ("output_latency_ms", "arrow_y")
+)
 # Trial ids of samples outside a trial.
 CALIBRATION, VALIDATION = "calibration", "validation"
 
@@ -154,7 +164,7 @@ class SessionWriter:
             camera.confidence,
             gaze_latency_s * 1000,
             output_latency_s * 1000,
-            *([np.nan] * len(FACE_COLUMNS) if face is None else astuple(face)),
+            *_face_values(face),
         )
 
     def write_decision(
@@ -173,6 +183,13 @@ class SessionWriter:
             decision.inference_ms,
             output_latency_s * 1000,
         )
+
+
+def _face_values(face: FaceMeasurement | None) -> list[float]:
+    if face is None:
+        return [np.nan] * len(FACE_COLUMNS)
+    *values, points = astuple(face)
+    return [*values, *points]
 
 
 def _plain(value: Any) -> Any:
@@ -207,8 +224,8 @@ def read_session(folder: Path) -> Session:
                 keep_default_na=True,
                 float_precision="round_trip",
             )
-            if name == "samples" and tuple(table.columns) == columns[: -len(FACE_COLUMNS)]:
-                table = table.reindex(columns=columns)  # recorded before the head pose was added
+            if name == "samples" and tuple(table.columns) in OLDER_SAMPLE_COLUMNS:
+                table = table.reindex(columns=columns)
             if tuple(table.columns) != columns:
                 raise SessionError(f"{folder / name}.csv has unexpected columns")
             tables[name] = table
@@ -231,7 +248,9 @@ def session_config(session: Session) -> Config:
 
 def read_face(row: Any) -> FaceMeasurement | None:
     """Return the face behind a row of ``samples.csv``, or None if there was none."""
-    face = FaceMeasurement(*(float(getattr(row, column)) for column in FACE_COLUMNS))
+    values = [float(getattr(row, column)) for column in FACE_COLUMNS]
+    single = len(values) - len(POINT_COLUMNS)
+    face = FaceMeasurement(*values[:single], tuple(values[single:]))
     return face if is_measured(face) else None
 
 

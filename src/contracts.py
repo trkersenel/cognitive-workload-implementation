@@ -158,12 +158,25 @@ class GazeSample:
         }
 
 
+# Left and right are the person's own.
+FACE_POINTS = (
+    "nose",
+    "chin",
+    "left_eye_corner",
+    "right_eye_corner",
+    "left_mouth_corner",
+    "right_mouth_corner",
+    "right_pupil",
+    "left_pupil",
+)
+
+
 @dataclass(frozen=True)
 class FaceMeasurement:
     """Head pose and eye position behind one gaze sample, before any calibration.
 
-    It is recorded with every sample, so that errors can be traced to the head or to the eyes, and both
-    gaze calculations can be repeated later without a new recording.
+    It is recorded with every sample, so that errors can be traced to the head, the eyes or the mouth, and
+    all gaze calculations can be repeated later without a new recording.
 
     Attributes:
         head_yaw, head_pitch, head_roll: Rotation of the head in degrees. Yaw grows when the face
@@ -172,6 +185,9 @@ class FaceMeasurement:
             down in the image, and away from the camera. The scale is approximate.
         eye_x, eye_y: Iris relative to the middle of the eye corners, mean of both eyes, millimetres.
         arrow_x, arrow_y: Gaze arrow of gazetimation in camera pixels.
+        mouth_open: Distance between the inner edges of the lips in millimetres.
+        points_px: x and y of the eight points gazetimation works with, in camera pixels, in the order of
+            ``FACE_POINTS``.
     """
 
     head_yaw: float
@@ -184,6 +200,8 @@ class FaceMeasurement:
     eye_y: float
     arrow_x: float
     arrow_y: float
+    mouth_open: float = float("nan")
+    points_px: tuple[float, ...] = (float("nan"),) * (2 * len(FACE_POINTS))
 
 
 @dataclass(frozen=True)

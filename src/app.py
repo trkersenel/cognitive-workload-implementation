@@ -1,4 +1,4 @@
-"""Runs a webcam session: camera check, calibration, pursuit trials, recording.
+"""Runs a webcam session: camera check, calibration, pursuit trials or speech check, recording.
 
 Everything here runs in the main thread, once per displayed image. The camera has its own thread inside
 the feed. All times come from one monotonic clock.
@@ -9,9 +9,11 @@ from __future__ import annotations
 import logging
 import time
 from collections import deque
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -48,6 +50,7 @@ from src.visualization.dashboard import (
     Display,
     ScreenInfo,
     TrialView,
+    draw_digit,
     draw_head_guide,
     draw_message,
     draw_target,
@@ -57,7 +60,7 @@ from src.visualization.dashboard import (
 
 logger = logging.getLogger(__name__)
 
-NO_TARGET = (float("nan"), float("nan"))
+CENTER = (0.5, 0.5)
 TRAIL_SAMPLES = 45
 RECENT_SAMPLES = 90
 STALLED_AFTER_S = 1.0
@@ -77,6 +80,21 @@ class TrialPlan:
     n_back: int | None = None
 
 
+@dataclass(frozen=True)
+class SpeechPeriod:
+    """One part of the speech check: digits shown one after the other at the same point.
+
+    The picture is the same in every period. Only the instruction differs. ``lead_s`` is the time before
+    the first digit, in which the eyes arrive at the point.
+    """
+
+    label: str
+    speaking: bool
+    digits: tuple[int, ...]
+    digit_s: float
+    lead_s: float
+
+
 class SessionRunner:
     """Runs one session.
 
@@ -86,7 +104,7 @@ class SessionRunner:
         display: Where to draw.
         writer: Open session recording.
         screen: Size of the screen.
-        live_models: Folder with the prepared models.
+        live_models: Folder with the prepared models, or None for a session without workload estimates.
         calibration_path: Where the latest calibration is kept.
         reuse_calibration: Use the stored calibration instead of making a new one.
         clock: Monotonic clock, shared with the feed.
@@ -99,7 +117,7 @@ class SessionRunner:
         display: Display,
         writer: SessionWriter,
         screen: ScreenInfo,
-        live_models: Path,
+        live_models: Path | None,
         calibration_path: Path,
         reuse_calibration: bool = False,
         clock: Callable[[], float] = time.perf_counter,
@@ -134,11 +152,8 @@ class SessionRunner:
         )
 
     def run(self, plans: Sequence[TrialPlan]) -> None:
-        """Run the whole session. Raises ``SessionCancelled`` if the user stops it."""
-        meter = ResourceMeter()
-        try:
-            self._welcome()
-            self._calibrate()
+        """Run a session of trials. Raises ``SessionCancelled`` if the user stops it."""
+        with self._prepared():
             for number, plan in enumerate(plans, start=1):
                 self._place_head(
                     self.head_place,
@@ -151,11 +166,44 @@ class SessionRunner:
                     ],
                 )
                 self._run_trial(str(number), plan)
+
+    def check_speech(self, periods: Sequence[SpeechPeriod]) -> None:
+        """Record the gaze at a still point, silent and speaking, instead of trials."""
+        finished: list[dict[str, Any]] = []
+        self.writer.info["speech_check"] = finished
+        with self._prepared():
+            for number, period in enumerate(periods, start=1):
+                part = f"Part {number} of {len(periods)}"
+                if period.speaking:
+                    task = [
+                        f"{part}: SPEAK",
+                        "Digits appear in the middle. Look at them and say each new one aloud at once.",
+                        "Use your own language and your normal voice. Keep your head still.",
+                    ]
+                else:
+                    task = [
+                        f"{part}: BE SILENT",
+                        "Digits appear in the middle. Only look at them, with your mouth closed.",
+                        "Keep your head still.",
+                    ]
+                task.append("SPACE: start     ESC: quit")
+                self._place_head(self.head_place, self._head_limits, task)
+                finished.append(self._show_digits(period))
+                self.writer.save()
+
+    @contextmanager
+    def _prepared(self) -> Iterator[None]:
+        """Calibrate before a session, and store the use of resources however it ends."""
+        meter = ResourceMeter()
+        try:
+            self._welcome()
+            self._calibrate()
+            yield
         finally:
             self.writer.info["resources"] = meter.read()
             self.writer.info["camera"] = self.feed.describe()
 
-    # One displayed image
+    # One displayed image and one recorded sample
 
     def _show(self) -> int:
         """Show the canvas, clear it for the next image and return the pressed key."""
@@ -172,6 +220,19 @@ class SessionRunner:
             self._face = observations[-1].face
         return observations
 
+    def _record(
+        self,
+        label: str,
+        observation: Observation,
+        screen: GazeSample | None,
+        target: tuple[float, float],
+    ) -> None:
+        sample = observation.sample
+        latency = self._clock() - sample.timestamp_s
+        self.writer.write_sample(
+            label, sample, screen, target, observation.gaze_latency_s, latency, observation.face
+        )
+
     def _camera_status(self) -> tuple[float, float]:
         """Return frame rate and share of valid samples over the last three seconds."""
         if len(self._recent) < 3 or self._silence_s() > STALLED_AFTER_S:
@@ -185,7 +246,7 @@ class SessionRunner:
 
     def _pause(self, lines: Sequence[str], keys: Sequence[int] = (KEY_SPACE,)) -> int:
         """Show a message until one of the keys is pressed."""
-        self.feed.look_at(lambda _: np.array([0.5, 0.5]))
+        self.feed.look_at(lambda _: np.array(CENTER))
         while True:
             fps, valid = self._camera_status()
             status = f"camera {fps:.0f} frames/s, eyes found in {valid:.0%} of frames"
@@ -197,7 +258,7 @@ class SessionRunner:
 
     def _place_head(self, place: HeadPlace, limits: HeadLimits, lines: Sequence[str]) -> None:
         """Show the outline of the head until it is filled and the space bar is pressed."""
-        self.feed.look_at(lambda _: np.array([0.5, 0.5]))
+        self.feed.look_at(lambda _: np.array(CENTER))
         while True:
             if self._face is None or self._silence_s() > STALLED_AFTER_S:
                 head, correction = None, "no face found"
@@ -287,6 +348,8 @@ class SessionRunner:
         )
 
     def _load_models(self) -> list[LiveModel]:
+        if self._live_models is None:
+            return []
         noise, objection = self.quality.sample_noise, self._objection()
         return load_live_models(self._live_models, self.config, noise, objection)
 
@@ -324,15 +387,7 @@ class SessionRunner:
                     sample = observation.sample
                     if not started + settle <= sample.timestamp_s <= started + total:
                         continue
-                    self.writer.write_sample(
-                        label,
-                        sample,
-                        None,
-                        (x, y),
-                        observation.gaze_latency_s,
-                        self._clock() - sample.timestamp_s,
-                        observation.face,
-                    )
+                    self._record(label, observation, None, (x, y))
                     if sample.valid:
                         collected.append((sample.x, sample.y))
                     if observation.face is not None:
@@ -348,12 +403,17 @@ class SessionRunner:
         )
         if self._objection():
             limit = self.config.get("calibration.max_error_deg")
+            if self._live_models is None:
+                rule, skip = f"The result only counts below {limit:.0f} degrees.", "anyway"
+            else:
+                rule = f"Workload is only estimated below {limit:.0f} degrees."
+                skip = "without workload estimates"
             return [
                 "Calibration too inaccurate, please repeat it",
                 error,
-                f"Workload is only estimated below {limit:.0f} degrees.",
+                rule,
                 "Keep your head still, look at the center of each point, and avoid light from behind.",
-                "R: repeat     SPACE: continue without workload estimates     ESC: quit",
+                f"R: repeat     SPACE: continue {skip}     ESC: quit",
             ]
         lines = ["Calibration result", error]
         for model in self._load_models():
@@ -362,6 +422,31 @@ class SessionRunner:
             else:
                 lines.append(f"{model.name}: usable, {_evidence(model)}")
         return [*lines, "SPACE: continue     R: repeat     ESC: quit"]
+
+    # Speech check
+
+    def _show_digits(self, period: SpeechPeriod) -> dict[str, Any]:
+        """Show the digits of one period, record the gaze, and return what was shown when."""
+        self.feed.look_at(lambda _: np.array(CENTER))
+        self._poll()  # samples from before the period
+        started = self._clock()
+        shown_s: list[float] = []
+        while (elapsed := self._clock() - started - period.lead_s) < (
+            len(period.digits) * period.digit_s
+        ):
+            number = min(int(elapsed // period.digit_s), len(period.digits) - 1)
+            if number < 0:
+                draw_target(self._canvas, CENTER)
+            else:
+                draw_digit(self._canvas, period.digits[number])
+            self._show()
+            while len(shown_s) <= number:
+                shown_s.append(self._clock())
+            for observation in self._poll():
+                if observation.sample.timestamp_s >= started:
+                    screen = self.calibration.transform(observation.sample)
+                    self._record(period.label, observation, screen, CENTER)
+        return {**asdict(period), "shown_s": shown_s, "end_s": self._clock()}
 
     # Trials
 

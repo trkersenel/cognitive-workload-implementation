@@ -92,10 +92,11 @@ python3.13 -m src.main download-face-model   # 4 MB
 python3.13 -m src.main train-live            # prepares the models, about 70 s, needs the dataset
 python3.13 -m src.main camera-check          # tests the camera, records nothing
 python3.13 -m src.main realtime              # calibration and one trial
+python3.13 -m src.main speech-check          # does speaking move the gaze point? About 3 minutes
 ```
 
-Add `--simulate` to try it without a camera. Sessions are saved as CSV files with gaze coordinates. Video is
-never recorded unless the configuration asks for it.
+Add `--simulate` to try it without a camera. Sessions are saved as CSV files with gaze coordinates and a few points
+of the face. Video is never recorded unless the configuration asks for it.
 
 **The estimate is weak.** Under simulated webcam conditions the best model, Kalman, reaches MCC 0.23 and
 recognizes 51% of the high workload windows. Green does not mean that workload is low. The other models do

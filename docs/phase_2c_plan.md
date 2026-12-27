@@ -1,8 +1,8 @@
 # Phase 2C plan: do the estimates measure workload?
 
-**Status: step 1 of 10 is done.** The webcam application of Phase 2B runs, and its gaze follows the target when the
-head stays in place. Whether its workload estimates are right is unknown. Phase 2C answers that with an experiment on
-people the models have never seen.
+**Status: step 1 of 10 is done, and the software of step 2 is ready.** The webcam application of Phase 2B runs, and its
+gaze follows the target when the head stays in place. Whether its workload estimates are right is unknown. Phase 2C
+answers that with an experiment on people the models have never seen.
 
 The paper reports no accuracy for its webcam application. This phase therefore **extends** the paper instead of
 reproducing it. The paper's method is part of every comparison, and each change made by this project is reported next
@@ -59,8 +59,8 @@ at all. The paper adopts these labels. Whether speaking influenced the infrared 
 a direct problem: `gazetimation` finds the head position from six points of the face, and three of them are the chin
 and the corners of the mouth.
 
-In a simulation with an average face, eyes and head perfectly still, a chin 4 to 8 mm lower moved the gaze point by 5 to
-13 cm on the screen. The next table shows what shifts of different sizes do to the Kalman model, if each spoken digit
+In a simulation with an average face, eyes and head perfectly still, a chin 4 to 8 mm lower moved the gaze point by 6 to
+12 cm on the screen. The next table shows what shifts of different sizes do to the Kalman model, if each spoken digit
 causes one for 0.4 s. The last two columns are balanced accuracies, where 0.5 is chance.
 
 | Shift with each spoken digit | Low workload trials called high | Silent low against speaking 3-back | Speaking low against speaking 3-back |
@@ -258,21 +258,34 @@ plan also had to become part of the project.
   3-back is called high in 67% of the trials instead of 73%, and the chance that test 2 succeeds with 15 people is
   80% instead of 85%. If the effect is half as large, it is 41% instead of 51%. This plan now contains the new values
 
-### 2. Speech check
+### 2. Speech check (ready, not yet run with a person)
 
-Look at a still point for four periods of 20 s, silent and counting aloud in turn. The eyes do not move, so every
-movement of the gaze point that goes with the mouth is an error.
+Look at a still point for four periods of 30 s, silent and speaking in turn. A digit at that point changes every 2 s, in
+silence as well, so that only the speaking differs. The eyes do not move, so every movement of the gaze point that goes
+with the mouth is an error. `python3.13 -m src.main speech-check` records it and prints the result.
+[How to do it](webcam.md#speech-check)
 
 - **Files:** `src/contracts.py`, `src/eye_tracking/gaze_estimation.py` and `src/recording.py` (record the eight face points
   behind the calculation and the opening of the mouth), `src/app.py`, `src/main.py` (command `speech-check`), new
   `src/study/gaze_quality.py`
 - **Tests:** `test_gaze_quality.py`: a simulated face with a moving chin gives the shift that was put in, a still face
   gives none. `test_live.py`: older recordings stay readable
+- **Measure:** the lips show when a digit was spoken. Its shift is the largest distance of the gaze point, during that
+  movement, from the line between its places just before and after. The same is measured in silence, at the same moments
+  after a digit appeared. The result is the root mean square over the digits, with the mean square of silence
+  subtracted. An average or a median could hide a few large shifts
+- **The check counts** if the lips moved with at least 20 of the 28 spoken digits and with at most 20% of the silent ones
 - **Done when:** the shift per spoken digit is known for all three gaze calculations, from at least 20 digits
 - **Decision:** a calculation passes if the shift is at most **10% of the screen height** (18 mm on the laptop used so
   far). In the table above, shifts of that size raise the share of low workload trials called high by 3 percentage
-  points, and shifts twice as large by 25. If no calculation passes, step 3 has to find one. If that fails too,
-  answers are given by pressing a key instead of speaking
+  points, and shifts twice as large by 25. The result is unclear, and the check has to be repeated, if its 95% interval
+  reaches from below 10% to above 15%. A calculation whose calibration error is above 3 degrees cannot pass. If no
+  calculation passes, step 3 has to find one. If that fails too, answers are given by pressing a key instead of speaking
+- **Precision:** simulated checks with the gaze noise of the third session always passed `gazetimation` and
+  `head_compensated` with a true shift of 9 mm, and never with one of 27 mm. In between, chance has a say. The gaze of
+  `gazetimation_arrow` was too noisy for a verdict in most cases
+- **State:** the measure and all limits above were fixed before the first recording. The software was tested with a
+  simulated face only. The step is done when a person has run it
 
 ### 3. Steadier vertical gaze
 
@@ -394,8 +407,12 @@ Unless stated otherwise, `python3.13 -m src.main simulate-study` computes the nu
 ([all tables](results/study_simulation.md)): slow trials reduced to 30 Hz with simulated noise of 1% of the screen
 width, windows of 8 s, one decision per trial, each of the 17 people held out once, average of four random draws of the
 noise. For the number of test people, people and trials were drawn at random from these results. For speaking, a digit
-moved the vertical gaze once every 2.5 s. The movement of the chin was simulated with the face model of `gazetimation`
-and the calibration of the [third session](webcam.md#sessions-with-a-person).
+moved the vertical gaze once every 2.5 s.
+
+Two numbers do not come from that command, because they need the recording of the
+[third session](webcam.md#sessions-with-a-person), which is private. The movement of the chin was simulated with the
+face model of `gazetimation` and the calibration of that session, for the middle of the screen. The precision of the
+speech check was estimated by adding known shifts to its gaze at 13 still points, 100 checks for each size.
 
 Real webcam gaze has more errors than this, and the numbers rest on 17 people. 15 test people are therefore a lower
 limit and not a guarantee.
