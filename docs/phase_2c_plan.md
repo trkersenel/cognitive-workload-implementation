@@ -1,8 +1,9 @@
 # Phase 2C plan: do the estimates measure workload?
 
-**Status: step 1 of 10 is done. Steps 2 and 3 are built and wait for recordings.** The first speech check gave no verdict,
-but it shows that speaking moves the gaze point of the paper's calculation, and that this calculation needs a stiller
-head than a person can hold. Step 3 adds a remedy for each, and a check that compares all gaze calculations.
+**Status: steps 1 and 2 of 10 are done. Step 3 needs a recording on a second day.** The paper's gaze calculation fails
+the speech check: when a person speaks, its gaze point leaves the screen. `head_compensated`, an addition of this
+project, passes. Answers can therefore be spoken, and the main tests use `head_compensated`, with the paper's
+calculation next to it. In the first gaze check, it was also the only one that reached the goal.
 
 The webcam application of Phase 2B runs, and its gaze follows the target when the head stays in place. Whether its
 workload estimates are right is unknown. Phase 2C answers that with an experiment on people the models have never seen.
@@ -28,8 +29,8 @@ to it under its own name.
 2. The experiment therefore has three conditions: no task, repeating digits at once (speaking without memory load), and
    a 3-back memory task. Workload is only claimed if the model separates the last two as well.
 3. It needs 15 test people with one session of about 30 minutes each. Fewer people allow weaker claims.
-4. The first two steps need no participants. The second is a check of five minutes that shows how much speaking moves
-   the gaze. Its result decides how the rest is built.
+4. A check of five minutes showed that the paper's gaze calculation does not survive speaking, and that one alternative
+   does. The main tests therefore use the alternative, and the paper's calculation is reported next to it.
 5. All settings are frozen and published before the first test person.
 
 ## What exists and what is missing
@@ -79,8 +80,8 @@ causes one for 0.4 s. The last two columns are balanced accuracies, where 0.5 is
 the model hardly detects workload any more (0.53). Slower movements do less harm: if each shift lasts 0.8 s, low
 workload is called high in 26% of the trials at 20% of the screen height, and in 50% at 40%.
 
-**A first recording confirms the problem.** With `gazetimation`, a spoken digit moved the gaze point by 36 mm in the
-median and by more than 13 cm in 4 of 16 cases. [Details](webcam.md#first-speech-check)
+**Two recordings confirm the problem.** With `gazetimation`, each spoken digit moved the gaze point by 128 mm (root mean
+square), and after the first ones it was hardly ever on the screen. [Details](webcam.md#result-of-the-speech-check)
 
 ### Low workload always came first
 
@@ -113,9 +114,9 @@ larger. The dataset suggests that the model reacts to more than speaking, but do
 | `repeat` | hears digits and says each one at once | Low, with speaking | Separates speaking from workload |
 | `3-back` | says the digit heard three digits earlier | High | The high workload of the paper, at its hardest level |
 
-Each trial has ten digits, as in Kosch et al. One every 2.5 s follows from the length of their trials. `repeat` needs ten
-spoken answers and `3-back` seven, so the control contains more speaking than the task. Only 3-back is used, because it
-gives the clearest difference. The result will not cover easier tasks.
+Each trial has ten digits, as in Kosch et al. One every 2.5 s follows from the length of their trials. `repeat` needs
+ten spoken answers and `3-back` seven, so the control contains more speaking than the task. Only 3-back is used, because
+it gives the clearest difference. The result will not cover easier tasks.
 
 ### One session
 
@@ -161,12 +162,13 @@ above 0.5.
 | Succeeds | Fails | It may only react to speaking, or the study was too small to tell |
 | Fails | | The effect seen in the dataset does not carry over to the webcam, or is much smaller there |
 
-Balanced accuracy leads because MCC is undefined for a person whose trials all get the same answer. MCC, precision, recall
-and F1 are reported next to it.
+Balanced accuracy leads because MCC is undefined for a person whose trials all get the same answer. MCC, precision,
+recall and F1 are reported next to it.
 
-**Which gaze calculation the main tests use** is settled by the speech check in step 2. If the paper's `gazetimation`
-passes, it is used. If it fails, the best calculation from step 3 that passes is used, and the results of `gazetimation`
-are reported next to it. All calculations run on the same recordings, so nobody has to take part twice.
+**Which gaze calculation the main tests use** was settled by the speech check in step 2. The rule, fixed before: the
+paper's `gazetimation` if it passes, otherwise the best calculation that passes. `gazetimation` failed, so the main
+tests use `head_compensated`, and the results of `gazetimation` are reported next to it. All calculations run on the
+same recordings, so nobody has to take part twice.
 
 Additional results, marked as such:
 
@@ -221,9 +223,9 @@ The number of excluded people is reported. If the application does not work for 
 |---|---|---|
 | Shapes, speed, trial length | Three shapes, slow and fast, 26 s | The same, slow only |
 | Labels | No task is low, 1- to 3-back is high | The same, 3-back only |
-| Answers | Spoken aloud | The same, unless every gaze calculation fails the speech check |
+| Answers | Spoken aloud | The same, because one gaze calculation passed the speech check |
 | Models and thresholds | Four models, published thresholds | The same, plus fitted thresholds as an additional result |
-| Gaze calculation | `gazetimation` | The same, plus alternatives |
+| Gaze calculation | `gazetimation` | `head_compensated`, because `gazetimation` failed the speech check. `gazetimation` is reported next to it |
 | Correction before each trial | Not described | Added. The gaze check also reports the gaze without it |
 | Rating | NASA-TLX after each trial | One question with nine steps, as in Paas (1992), because it takes seconds |
 | Order | No task first, the rest counterbalanced | Random, including the trials without a task |
@@ -265,15 +267,15 @@ plan also had to become part of the project.
   3-back is called high in 67% of the trials instead of 73%, and the chance that test 2 succeeds with 15 people is
   80% instead of 85%. If the effect is half as large, it is 41% instead of 51%. This plan now contains the new values
 
-### 2. Speech check (recorded once, no verdict yet)
+### 2. Speech check (done)
 
 Look at a still point for six periods of 34 s, silent and speaking in turn. A digit at that point changes every 2 s, in
 silence as well, so that only the speaking differs. The eyes do not move, so every movement of the gaze point that goes
 with the mouth is an error. `python3.13 -m src.main speech-check` records it and prints the result.
 [How to do it](webcam.md#speech-check)
 
-- **Files:** `src/contracts.py`, `src/eye_tracking/gaze_estimation.py` and `src/recording.py` (record the eight face points
-  behind the calculation and the opening of the mouth), `src/app.py`, `src/main.py` (command `speech-check`), new
+- **Files:** `src/contracts.py`, `src/eye_tracking/gaze_estimation.py` and `src/recording.py` (record the eight face
+  points behind the calculation and the opening of the mouth), `src/app.py`, `src/main.py` (command `speech-check`), new
   `src/study/speech_check.py`
 - **Tests:** `test_speech_check.py`: a simulated face with a moving chin gives the shift that was put in, a still face
   gives none. `test_live.py`: older recordings stay readable
@@ -281,7 +283,8 @@ with the mouth is an error. `python3.13 -m src.main speech-check` records it and
   movement, from the line between its places just before and after. The same is measured in silence, at the same moments
   after a digit appeared. The result is the root mean square over the digits, with the mean square of silence
   subtracted. An average or a median could hide a few large shifts
-- **The check counts** if the lips moved with at least 20 of the 48 spoken digits and with at most 20% of the silent ones
+- **The check counts** if the lips moved with at least 20 of the 48 spoken digits and with at most 20% of the silent
+  ones
 - **Done when:** the shift per spoken digit is known for all gaze calculations, from at least 20 digits
 - **Decision:** a calculation passes if the shift is at most **10% of the screen height** (18 mm on the laptop used so
   far). In the table above, shifts of that size raise the share of low workload trials called high by 3 percentage
@@ -291,26 +294,26 @@ with the mouth is an error. `python3.13 -m src.main speech-check` records it and
 - **Precision:** simulated checks with 28 measured digits and the gaze noise of the third session always passed
   `gazetimation` and `head_compensated` with a true shift of 9 mm, and never with one of 27 mm. In between, chance has a
   say. The gaze of `gazetimation_arrow` was too noisy for a verdict in most cases
-- **First recording:** no verdict ([numbers](webcam.md#first-speech-check)). The calibration of `gazetimation` was too
-  inaccurate, and blinks left only 16 digits for the other two. The shift of `gazetimation` was 115 mm (53 to 161), far
-  above the limit. `head_compensated` had 17 mm (0 to 26), too close to the limit to tell
-- **Changed since:** 48 digits per condition instead of 28, because people blink more often while they speak. The measure
-  and all limits are still those fixed before the first recording
-- **Next:** a new recording, now that step 3 is built. Repeating the check alone would not help `gazetimation`, because a
-  head that sinks by 2 to 3 mm is enough to spoil its calibration
+- **First recording:** no verdict, because the calibration of `gazetimation` was too inaccurate, and blinks left only 16
+  digits for the others. The check then got 48 digits per condition instead of 28. The measure and all limits stayed
+- **Second recording:** `gazetimation` fails with 128 mm (22 to 185). `head_compensated` passes with 17 mm (12 to 21),
+  just below the limit. `gazetimation_fixed_mouth` stays unclear with 24 mm (16 to 30), and the calibration of
+  `gazetimation_arrow` was too inaccurate ([numbers and causes](webcam.md#result-of-the-speech-check))
+- **Consequence:** answers are spoken. The main tests use `head_compensated`, and `gazetimation` is reported next to it.
+  Both recordings are from the same person, so in the pilot each person does the check
 
-### 3. Steadier vertical gaze (built, not yet recorded)
+### 3. Steadier vertical gaze (first of two days recorded)
 
-In the best session so far, the paper's calculation followed 87% of the horizontal but only 29% of the vertical movement
-(91% and 34% with the measure below). The first speech check shows two causes of a wrong gaze point that need different
-remedies:
+In the best session before this step, the paper's calculation followed 87% of the horizontal but only 29% of the
+vertical movement (91% and 34% with the measure below). The first speech check showed two causes of a wrong gaze point
+that need different remedies:
 
 | Cause | Candidate | What is known |
 |---|---|---|
-| Speaking moves the chin and the corners of the mouth, and the calculation takes this for a head movement | Place these three points by the upper face. The rest of the paper's calculation stays | **Built** as `gazetimation_fixed_mouth`. On the first recording, the shift falls from 115 mm to 12 mm (0 to 20). The calibration error stays at 5 to 7 degrees |
-| The head moves. 1 mm shifts the gaze point of `gazetimation` by about 1 cm | A correction with the point shown before each trial | **Built.** When a calibration is used after the person has moved, the error falls from 8.6 to 4.4 degrees. After half a minute, up to 7 cm are back |
-| | A narrower limit than 10 mm | **Built** with 5 mm. People cannot hold less without a support, and it is not enough for `gazetimation` ([numbers](webcam.md#how-it-works)) |
-| | A support for the head | Not tried. It must leave the chin free, because people speak |
+| Speaking moves the chin and the corners of the mouth, and the calculation takes this for a head movement | Place these three points by the upper face. The rest of the paper's calculation stays | **Built** as `gazetimation_fixed_mouth`. The shift per spoken digit falls from 115 to 12 mm in the first recording and from 128 to 24 mm in the second. That is not enough for a pass, and its error after the trials is 7.2 degrees |
+| The head moves. 1 mm shifts the gaze point of `gazetimation` by about 1 cm | A correction with the point shown before each trial | **Built.** In the first gaze check, it lowers the error after the trials for all four calculations, for `gazetimation` from 8.3 to 5.3 and for `head_compensated` from 3.8 to 2.2 degrees |
+| | A narrower limit than 10 mm | **Built** with 5 mm. In the first gaze check, 95% of the frames could be used. People cannot hold less without a support, and it is not enough for `gazetimation` ([numbers](webcam.md#how-it-works)) |
+| | A support for the head | Not measured. It must leave the chin free, because people speak |
 
 `gazetimation_arrow` and `head_compensated` stay candidates as well. Every remedy is an addition of this project and not
 part of the paper, and is reported as such. The published calculation is always reported next to it.
@@ -320,45 +323,50 @@ points again. It then compares all calculations with and without the correction.
 
 - **Files:** `src/eye_tracking/calibration.py`, `src/eye_tracking/gaze_estimation.py`, `src/app.py`, new
   `src/study/gaze_quality.py`, `src/main.py` (command `gaze-quality`), `docs/webcam.md`
-- **Tests:** `test_calibration.py`: the correction removes a constant shift and nothing else. `test_gaze_quality.py`: the
-  gaze computed again from a recording equals the recorded gaze, and a simulated face whose eyes follow half of the
+- **Tests:** `test_calibration.py`: the correction removes a constant shift and nothing else. `test_gaze_quality.py`:
+  the gaze computed again from a recording equals the recorded gaze, and a simulated face whose eyes follow half of the
   vertical movement gets a share of 50%
-- **Measure:** the share is the slope of a straight line through the gaze against the target. The first 2 s are left out,
-  the target is delayed until it fits the gaze best, and the shares of all trials are averaged. The error is measured at
-  the four points right after the last trial, with the correction from before it, and averaged over the recordings. Gaze
-  with the head out of place is left out. All of this was fixed before the first recording with this command
+- **Measure:** the share is the slope of a straight line through the gaze against the target. The first 2 s are left
+  out, the target is delayed until it fits the gaze best, and the shares of all trials are averaged. The error is
+  measured at the four points right after the last trial, with the correction from before it, and averaged over the
+  recordings. Gaze with the head out of place is left out. All of this was fixed before the first recording with this
+  command
 - **Rule:** chosen by the error of the gaze and the speech check, never by workload results, and only with development
   recordings
 - **Done when:** in six trials without a task on two different days, the gaze follows at least **70% of the vertical
   movement**, with at most 3 degrees of error after a block. In the simulation, balanced accuracy (no task against all
   three n-back levels) is 0.65 with the full vertical movement, 0.65 with 70% and 0.60 with 29%. After two rounds of
   changes, the best calculation is kept and its numbers are reported
+- **First day:** only `head_compensated` reaches the goal, with 92% and 2.2 degrees
+  ([numbers](webcam.md#result-of-the-gaze-check-first-of-two-days)). Three trials on another day are missing
 
 ### 4. Run the experiment in the application
 
 `plan-session P01` writes the order, the digits and the answer sheet. `experiment P01` runs them. Each block is a
 recording of its own with its own calibration, so the replay works as before, and a crash costs one block at most. The
-digits are generated by the voice of macOS as one sound file per trial, without a new library. This was tried out.
+digits are generated by the voice of macOS as one sound file per trial, without a new library. This was tried out. The
+instructions ask people to look at the target itself. In the first gaze check, the person looked ahead of it by 0.3 to
+0.5 s, which people in the dataset hardly ever do. The delay between target and gaze is therefore shown for every trial.
 
-- **Files:** new `src/study/plan.py` and `src/study/secondary_task.py`, `src/app.py`, `src/recording.py` (participant, role,
-  condition, block, position, rating, answers), `src/visualization/dashboard.py` (rating), `src/main.py`,
+- **Files:** new `src/study/plan.py` and `src/study/secondary_task.py`, `src/app.py`, `src/recording.py` (participant,
+  role, condition, block, position, rating, answers), `src/visualization/dashboard.py` (rating), `src/main.py`,
   `configs/config.yaml` (section `study`)
 - **Tests:** `test_study_plan.py`: the three rules for the order hold for 200 participants, and the same code gives the
   same plan. `test_secondary_task.py`: the answers match the example of Kosch et al., and the digits are 2.5 s apart.
-  `test_live.py`: a simulated session is complete, `repeat` never gets the label of `none` or `3-back`, and nothing but the
-  target is shown
-- **Done when:** a simulated session replays with no difference, and a real one by the developer takes at most 35 minutes
-  with at most 1% dropped frames
+  `test_live.py`: a simulated session is complete, `repeat` never gets the label of `none` or `3-back`, and nothing but
+  the target is shown
+- **Done when:** a simulated session replays with no difference, and a real one by the developer takes at most 35
+  minutes with at most 1% dropped frames
 
 ### 5. Evaluation, tested on invented data
 
 Written before real data exist, so that no choice can depend on them.
 
 - **Files:** new `src/study/evaluation.py`, `src/main.py` (command `evaluate-study`)
-- **Tests:** `test_study_evaluation.py`: perfect decisions score 1, guessing scores 0.5 and succeeds in at most 5% of 1000
-  invented studies, an undecided trial counts half, and no model is trained with a study participant
-- **Done when:** the command refuses development and pilot sessions, sessions with other settings, and a study with fewer
-  people than planned
+- **Tests:** `test_study_evaluation.py`: perfect decisions score 1, guessing scores 0.5 and succeeds in at most 5% of
+  1000 invented studies, an undecided trial counts half, and no model is trained with a study participant
+- **Done when:** the command refuses development and pilot sessions, sessions with other settings, and a study with
+  fewer people than planned
 
 ### 6. Smoothing, voting and uncertainty
 
@@ -410,7 +418,8 @@ One page per session and one for the whole study, written by a command as plain 
 
 | Risk | What it would do | Answer |
 |---|---|---|
-| Speaking moves the gaze point | Looks like workload | Steps 2 and 3, `repeat` condition, opening of the mouth recorded |
+| Speaking moves the gaze point | Looks like workload | A gaze calculation that passed the speech check, `repeat` condition, opening of the mouth recorded |
+| People look ahead of the target | The gaze differs from the dataset for a reason other than workload | Instruction, practice trials, delay shown for every trial |
 | The model does not carry over from the infrared tracker to the webcam | Result near chance | A valid result. With 15 people the interval is about 0.1 wide on each side, which shows how large an effect can still be |
 | Settings chosen with test people | Scores too good | Roles in the recording, frozen settings, evaluation refuses everything else |
 | Answers withheld more often at high workload | Scores of a selection | Undecided trials count half, shares reported per condition |
@@ -445,8 +454,8 @@ Some numbers do not come from that command, because they need recordings of a pe
   [third session](webcam.md#sessions-with-a-person), for the middle of the screen.
 - The precision of the speech check was estimated by adding known shifts to the gaze of that session at 13 still points,
   100 checks for each size.
-- The shift with a fixed mouth is the result of `gazetimation_fixed_mouth` on the recording of the first speech check. The
-  effect of the correction before a trial comes from the three calibrations in it ([details](webcam.md#how-it-works)).
+- The results of the two speech checks and of the gaze check come from the commands `speech-check` and `gaze-quality`.
+  Their causes, and the delay between target and gaze, were examined afterwards with the recorded values.
 
 Real webcam gaze has more errors than this, and the numbers rest on 17 people. 15 test people are therefore a lower
 limit and not a guarantee.

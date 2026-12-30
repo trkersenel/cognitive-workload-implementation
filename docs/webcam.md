@@ -5,10 +5,11 @@ of Phase 2A on the result about once per second. It follows the paper's descript
 laptop webcam at 30 Hz, temporal smoothing, classification on sliding windows, a majority vote, and a green,
 red or gray indicator.
 
-**It runs with a real camera, and in the last of three [sessions with a person](#sessions-with-a-person) the gaze
-followed the target**, well horizontally and weakly vertically. Whether the workload estimate is right is unknown,
-because no session has a true label yet. The defaults follow the paper where it says what it did, even where an
-alternative worked better. Every number below says how it was obtained.
+**It runs with a real camera, but the paper's gaze calculation fails as soon as a person speaks.** Its gaze point then
+leaves the screen. `head_compensated`, an addition of this project, passed the same
+[check](#result-of-the-speech-check). Whether the workload estimate is right is unknown, because no session has a true
+label yet. The defaults follow the paper where it says what it did, even where an alternative works better. Every number
+below says how it was obtained.
 
 - [Run it](#run-it)
 - [How it works](#how-it-works)
@@ -75,7 +76,7 @@ All four gaze calculations are then compared on this recording, with and without
 
 Gaze with the head out of place is left out. A calculation is good enough if it follows at least 70% of the vertical
 movement with at most 3 degrees of error after the trials, in six trials on two different days. This was
-[fixed before the first recording](phase_2c_plan.md#3-steadier-vertical-gaze-built-not-yet-recorded).
+[fixed before the first recording](phase_2c_plan.md#3-steadier-vertical-gaze-first-of-two-days-recorded).
 `gaze-quality --session recordings/<first> recordings/<second>` evaluates several recordings together.
 
 ### Speech check
@@ -94,7 +95,7 @@ python3.13 -m src.main speech-check
 
 The eyes stay at the same place, so a gaze point that moves with the mouth is wrong. The result is the typical shift per
 spoken digit for all four gaze calculations, without the movement that also happens in silence. Up to 10% of the
-screen height is accepted ([how it is measured, and why 10%](phase_2c_plan.md#2-speech-check-recorded-once-no-verdict-yet)).
+screen height is accepted ([how it is measured, and why 10%](phase_2c_plan.md#2-speech-check-done)).
 No sound is recorded. `speech-check --session recordings/<session>` evaluates a recording again.
 
 `python3.13 -m src.main replay recordings/<session>` runs a recording through the models again and compares
@@ -150,6 +151,9 @@ mouth lie on the face of this person, as the median over all frames. Afterwards 
 then move only with MediaPipe's head pose, which rests on points of the eyes, the nose and the cheeks, and on none of
 the lips or the chin. While the mouth is closed, the result stays close to that of `gazetimation`.
 
+So far, only `head_compensated` has passed the [speech check](#result-of-the-speech-check), and only it reaches the goal
+of the [gaze check](#result-of-the-gaze-check-first-of-two-days) after the first of two days.
+
 **Head position.** The paper describes no control of the head, so this is an addition. It does not change how gaze or
 workload are computed, it only decides which gaze is used.
 
@@ -178,9 +182,9 @@ without a support for the head can hold. The first 2 s of each part served as th
 | 4 mm, 15 mm, 2 degrees | 92%, 53%, 52%, 90% | 27 mm |
 | 3 mm, 10 mm, 2 degrees | 54%, 43%, 14%, 90% | 23 mm |
 
-Only 3 to 4 mm would keep the usual shift below 3 degrees (29 mm), but then a trial would often have no estimate at
-all, because 80% of each window must be usable. 5 mm is a compromise that stops large movements. It does not make the
-gaze accurate. **Resting the head against something should help more than any limit**, as long as the chin stays free for
+Only 3 to 4 mm would keep the usual shift below 3 degrees (29 mm), but then a trial would often have no estimate at all,
+because 80% of each window must be usable. 5 mm is a compromise that stops large movements. It does not make the gaze
+accurate. **Resting the head against something should help more than any limit**, as long as the chin stays free for
 speaking. This has not been measured yet. Millimetres are approximate, because the field of view of the camera is
 assumed.
 
@@ -199,10 +203,10 @@ calibration. Eye trackers have a similar procedure and call it drift correction.
 is an addition of this project.
 
 It removes a shift that is the same everywhere on the screen, and nothing else. A gaze that follows only a part of a
-movement still does, and if the head has not moved, nothing changes. It was tried on the recording of the
-[first speech check](#first-speech-check), which was made before and contains three calibrations. Each of them was used
-for the points of the other two, first as it was, then corrected with the middle point shown there. The person had moved
-in between, so this is harder than a normal session. Error at the other 12 points, mean of the six combinations:
+movement still does, and if the head has not moved, nothing changes. It was tried on the recording of the first
+[speech check](#result-of-the-speech-check), which was made before and contains three calibrations. Each of them was
+used for the points of the other two, first as it was, then corrected with the middle point shown there. The person had
+moved in between, so this is harder than a normal session. Error at the other 12 points, mean of the six combinations:
 
 | Calculation | Without the correction | With it |
 |---|---|---|
@@ -213,7 +217,9 @@ in between, so this is harder than a normal session. Error at the other 12 point
 
 **It does not last.** The head keeps moving during a trial. In the four parts of that recording, each about as long as a
 trial, the person looked at the middle all the time. The gaze of `gazetimation` was 73 to 90 mm away from it without the
-correction (median of each part), and 19 to 72 mm with it.
+correction (median of each part), and 19 to 72 mm with it. In the first
+[gaze check](#result-of-the-gaze-check-first-of-two-days), the correction lowered the error after the trials for all
+four calculations.
 
 **Time.** Camera, display and models share one monotonic clock. The target position is stored for every drawn
 image and interpolated at the time of each gaze sample. It is never extrapolated, and unknown if the display
@@ -267,7 +273,8 @@ close together, and noise more than 10% above the highest level is refused.
 
 ## Sessions with a person
 
-One person, three sessions with one circular trial each, built-in camera of a MacBook Air M1.
+One person, built-in camera of a MacBook Air M1: three sessions with one circular trial each, then two speech checks and
+the first gaze check.
 
 **First session**, with `gazetimation_arrow`:
 
@@ -350,40 +357,85 @@ and 81%, `head_compensated` 89% and 55%.
 `gazetimation` is still the default, because this project reproduces the paper. The paper reports no webcam
 accuracy, so its result cannot be compared with these numbers.
 
-### First speech check
+### Result of the speech check
 
-One person looked at digits in the middle of the screen, 28 in silence and 28 while saying them aloud. The lips moved
-with 25 of the spoken digits and with none of the silent ones, so the recording counts. The result, by the
-[rules](phase_2c_plan.md#2-speech-check-recorded-once-no-verdict-yet) fixed before it was made:
+One person looked at digits in the middle of the screen, 48 in silence and 48 while saying them aloud. The lips moved
+with all of the spoken digits and with 5 of the silent ones, so the recording counts. Blinks hid 13 of the spoken
+digits. The result, by the [rules](phase_2c_plan.md#2-speech-check-done) fixed before any recording:
 
 | Calculation | Calibration error | Shift per spoken digit [95% interval] | Verdict, with a limit of 18 mm |
 |---|---|---|---|
-| `gazetimation` (default, as in the paper) | 5.7 degrees | 115 mm [53, 161] | None, the calibration error is above 3 degrees |
-| `gazetimation_arrow` | 3.0 degrees | 1266 mm [255, 2010] | None, only 16 digits could be measured |
-| `head_compensated` | 1.9 degrees | 17 mm [0, 26] | None, only 16 digits could be measured |
+| `gazetimation` (default, as in the paper) | 1.9 degrees | 128 mm [22, 185] | **Fails** |
+| `gazetimation_fixed_mouth` | 1.7 degrees | 24 mm [16, 30] | Unclear |
+| `gazetimation_arrow` | 3.4 degrees | 193 mm [23, 280] | None, the calibration error is above 3 degrees |
+| `head_compensated` | 1.5 degrees | 17 mm [12, 21] | **Passes**, but only just |
 
-**No calculation passes, and none formally fails.** The recording still shows four things.
+**The gaze point of the default calculation leaves the screen.** The digits were always in the middle. This is how far
+away the gaze was, as the median of each part of 34 s. The screen is 287 mm wide and 179 mm high:
 
-**Speaking moves the gaze point of the default calculation.** All 16 digits moved it by at least 14 mm, and four of them
-by 13 to 27 cm. The median is 36 mm, against 7 mm in silence. The poor calibration is not the reason: with three other
-calibrations, one of them accurate to 1.7 degrees, the shift is 82 to 119 mm, and every interval starts at 39 mm or
-more.
+| Calculation | Silent | Speaking | Silent | Speaking | Silent | Speaking |
+|---|---|---|---|---|---|---|
+| `gazetimation` | 49 mm | 209 mm | 319 mm | 251 mm | 308 mm | 250 mm |
+| `gazetimation_fixed_mouth` | 61 mm | 24 mm | 37 mm | 62 mm | 66 mm | 79 mm |
+| `gazetimation_arrow` | 55 mm | 292 mm | 440 mm | 301 mm | 375 mm | 286 mm |
+| `head_compensated` | 25 mm | 21 mm | 11 mm | 16 mm | 21 mm | 18 mm |
 
-**The mouth is the cause.** `gazetimation_fixed_mouth` holds the chin and the corners of the mouth where they lay during
-the calibration. The rest of the calculation is the same, and on the same recording it gives 12 mm [0, 20]. It was added
-after this recording and has the same calibration problem (6.9 degrees), so this is no verdict either.
+From the second part on, the gaze of `gazetimation` was off the screen for 91 to 98% of the time, also in silence. There
+are two causes:
 
-**The default calculation hardly tolerates head movements.** The calibration failed three times, with 4.9 to 5.7
-degrees. Between its points and the check of its error, the head sank by 2 to 3 mm. This explains about three quarters
-of the vertical error, because 1 mm shifts the gaze point by about 1 cm on the screen: the whole calibrated height
-covers only 25 to 39 pixels of the camera image. The outline for the head allows 10 mm, which is far too much here.
+1. **The chin and the mouth.** The library finds the head by fitting a face model to six points of the face. Three of
+   them move when a person speaks, and the calculation takes this for a movement of the head.
+2. **Jumps between two solutions.** For every frame, this fit has two solutions of similar quality. One places the face
+   in front of the camera, but turned inside out, the other behind the camera. Neither is real, because left and right
+   are exchanged in the library's face model. Tiny differences decide which one comes out. During the calibration it was
+   always the first, from the second part on it was the second in 83 to 96% of the frames. Each change moves the gaze by
+   26 to 51 cm.
 
-**The vertical direction of `head_compensated` is not reliable either.** While speaking, the person held the head 3 to 4
-degrees higher, and the gaze point lay about 6 cm higher all the time. The table does not contain this, because the
-check removes slow changes.
+**The changes made by this project are not the reason.** The jumps happen in a step of the library that was ported as it
+is. With the library's own version of the step that was replaced ([deviations](#deviations-from-the-paper)), the gaze
+was even 34 to 45 cm away from the middle, again from the second part on. Without the jumps, the calculation would fail
+as well: always with the first solution, the shift is 78 mm [64, 91], always with the second 44 mm [29, 56]. These tests
+were made once, afterwards, with the recorded points of the face.
 
-Blinks hid 9 of the 25 spoken digits. The person blinked about 25 times per minute while speaking and 4 to 10 times in
-silence. Since then, the check has 48 digits per condition instead of 28.
+**The first recording**, with 28 digits per condition, gave no verdict. The calibration of `gazetimation` failed three
+times, with 4.9 to 5.7 degrees, and blinks left only 16 digits for the other calculations. Its numbers point in the same
+direction: 115 mm [53, 161] for `gazetimation`, 12 mm [0, 20] with a fixed mouth, 17 mm [0, 26] for `head_compensated`.
+It also showed two weaknesses:
+
+- **The default calculation hardly tolerates head movements.** Between the points of the calibration and the check of
+  its error, the head sank by 2 to 3 mm, which explains about three quarters of the vertical error. The whole calibrated
+  height covers only 25 to 39 pixels of the camera image, so 1 mm shifts the gaze point by about 1 cm on the screen.
+- **`head_compensated` can shift as a whole.** While speaking, the person held the head 3 to 4 degrees higher, and the
+  gaze point lay about 6 cm higher all the time. The check removes such slow changes. In the second recording it did not
+  happen, as the table above shows.
+
+After it, the check got 48 digits per condition, and
+[step 3](phase_2c_plan.md#3-steadier-vertical-gaze-first-of-two-days-recorded) of the plan followed.
+
+### Result of the gaze check, first of two days
+
+The same person followed the circle, the rectangle and the wave for 26 s each, without a task. The eyes were open and
+the head was in place in 95% of the frames. The goal is to follow at least 70% of the vertical movement, with at most 3
+degrees of error after the trials:
+
+| Calculation | Error after calibration | Error after trials | The same without the correction | Distance to target | Followed sideways | Followed vertically, range | So far |
+|---|---|---|---|---|---|---|---|
+| `gazetimation` (default) | 3.5 degrees | 5.3 degrees | 8.3 degrees | 37 mm | 93% | 76%, 66 to 89% | Too inaccurate |
+| `gazetimation_fixed_mouth` | 3.7 degrees | 7.2 degrees | 11.7 degrees | 48 mm | 88% | 69.5%, 51 to 89% | Too inaccurate, follows too little |
+| `gazetimation_arrow` | 4.3 degrees | 4.0 degrees | 5.4 degrees | 44 mm | 95% | 87%, 83 to 95% | Too inaccurate |
+| `head_compensated` | 2.3 degrees | 2.2 degrees | 3.8 degrees | 40 mm | 114% | 92%, 80 to 110% | **Reaches the goal** |
+
+- **Only `head_compensated` reaches the goal, and only with the correction before each trial.** The correction lowers
+  the error after the trials for all four calculations. A verdict needs three more trials on another day.
+- **During the trials, the default calculation was just as close to the target**, 37 against 40 mm. It misses the goal
+  because of its error at the four still points afterwards.
+- **`head_compensated` exaggerates.** It shows sideways movements 10 to 17% larger than they are.
+- **One session says little about the next.** The default calculation followed 76% of the vertical movement here, and
+  34% in the third session.
+- **The person looked ahead of the target**, by 0.3 to 0.5 s in the circle and the rectangle. The clock is not the
+  reason: when the target jumped to its path at the start of a trial, the gaze followed 0.3 to 0.4 s later. In the
+  dataset, the gaze is typically 0.1 s behind the target, and only in 3 of 204 slow trials 0.2 s or more ahead of it.
+  The instructions of the experiment have to ask people to look at the target itself.
 
 ## Performance
 
@@ -415,7 +467,7 @@ gaze numbers were simulated, since a still portrait cannot follow a target.
 |---|---|---|---|
 | Gaze library | `gazetimation` | Its calculation, ported ([licence](../licenses/gazetimation.txt)) | Version 0.2.3 does not run with current MediaPipe and NumPy |
 | Face landmarks | MediaPipe Face Mesh, through the library | MediaPipe Face Landmarker, same 478 points | Face Mesh was removed from MediaPipe |
-| Head pose fit | RANSAC, 3 mm tolerance | Least squares | RANSAC found no solution in any of 135 frames of the test portrait. `webcam.pose_fit: library` restores it |
+| Head pose fit | RANSAC, 3 mm tolerance | Least squares | RANSAC found no solution in any of 135 frames of the test portrait. For the person recorded so far it found one in 91 to 100% of them, with [similar results](#result-of-the-speech-check). `webcam.pose_fit: library` restores it |
 | Calibration | Not described | 9 points plus 4 for validation | Camera pixels say nothing about the screen |
 | Head position | Not described | Outline to fill, gray indicator after a movement | The calibration only holds for one head position |
 | Correction | Not described | One point before each trial | Even small head movements shift the gaze |
@@ -437,10 +489,10 @@ With the library's own fit, the port returns the same numbers as the original co
 - Noise is measured while looking at fixed points, before the trial. If it grows later, the result drifts
   towards "high".
 - **Head movements after calibration shift the gaze**, even those too small for the warning.
-- **Vertical gaze is weak.** In the best session with a person, the default calculation followed only 29% of the
-  vertical movement. This pushes the estimate towards "low".
-- **Speaking moves the gaze point** of the default calculation, typically by several centimetres
-  ([first speech check](#first-speech-check)). While a person speaks, "high" may mean nothing else.
+- **Vertical gaze is unreliable.** The default calculation followed 34% of the vertical movement in one session with a
+  person and 76% in another. A small share pushes the estimate towards "low".
+- **Speaking moves the gaze point** of the default calculation off the screen, and it can stay there for minutes
+  ([speech check](#result-of-the-speech-check)). Workload estimates mean nothing then.
 - The Kalman model scales gaze with the range of the target, as in the paper. It needs to know the target.
 - `confidence` is how far the eyes are open, from 0 to 1, because neither MediaPipe nor `gazetimation` reports a
   confidence per frame. It is not a probability.

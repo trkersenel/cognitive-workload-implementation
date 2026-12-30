@@ -30,8 +30,8 @@ are right. The [plan](phase_2c_plan.md) has the protocol, ten steps with tests a
 | Step | Result |
 |---|---|
 | 1. Correct the reports | Done. In the dataset, low workload trials were always silent and always came first ([details](results.md#speaking-and-the-first-trial)). `simulate-study` repeats the [numbers behind the plan](results/study_simulation.md) |
-| 2. Speech check | Recorded once, no verdict yet. Speaking moves the gaze point of the paper's calculation by several centimetres. By the [rules](phase_2c_plan.md#2-speech-check-recorded-once-no-verdict-yet), its calibration was too inaccurate to judge it, and blinks hid too many digits for the other two ([result](webcam.md#first-speech-check)). Waits for a new recording |
-| 3. Steadier vertical gaze | Built, waits for recordings. A gaze calculation that speaking hardly moves, a [correction before each trial](webcam.md#how-it-works), a narrower limit for head movements, and a [check](webcam.md#gaze-check) that compares all calculations |
+| 2. Speech check | Done. The paper's gaze calculation fails: when a person speaks, its gaze point leaves the screen. `head_compensated`, an addition of this project, passes with 17 mm per spoken digit, just below the [limit](phase_2c_plan.md#2-speech-check-done) of 18 mm ([result](webcam.md#result-of-the-speech-check)) |
+| 3. Steadier vertical gaze | Built and recorded on the first of two days. Only `head_compensated` reaches the goal so far: it follows 92% of the vertical movement, with an error of 2.2 degrees after the trials ([result](webcam.md#result-of-the-gaze-check-first-of-two-days)). The second day is missing |
 
 ## Open
 

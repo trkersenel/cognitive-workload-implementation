@@ -6,9 +6,9 @@ A Python reproduction of the methods in
 movement less smooth. The paper classifies workload as low or high from that deviation.
 
 > **Status:** The offline reproduction (Phase 2A) and the webcam application (Phase 2B) are implemented. The
-> webcam application runs in real time. In the last of three tests with a person the gaze followed the target,
-> well horizontally and weakly vertically. Whether its workload estimate is right is not known yet. An
-> [experiment](docs/phase_2c_plan.md) is planned to find out (Phase 2C).
+> webcam application runs in real time. Whether its workload estimate is right is not known yet. An
+> [experiment](docs/phase_2c_plan.md) has to find out (Phase 2C). Its first checks show that the paper's gaze
+> calculation fails when a person speaks, and that an alternative holds.
 
 ## Results
 
@@ -103,9 +103,10 @@ of the face. Video is never recorded unless the configuration asks for it.
 recognizes 51% of the high workload windows. Green does not mean that workload is low. The other models do
 not work under these conditions, and the application says so instead of showing a result.
 
-**Speaking disturbs it.** The paper's gaze calculation uses the chin and the corners of the mouth. In a first check
-with a person, each spoken digit moved the gaze point, typically by several centimetres. A variant that holds these
-points still is included. It is an addition of this project and not the default.
+**The paper's gaze calculation does not survive speaking.** In a check with one person, its gaze point left the screen
+once they spoke. `head_compensated`, an addition of this project, passed the same check. It can be chosen with
+`webcam.gaze_model`, but is not the default, because the defaults follow the paper
+([results](docs/webcam.md#result-of-the-speech-check)).
 
 [Usage, performance, deviations from the paper and limitations](docs/webcam.md)
 
