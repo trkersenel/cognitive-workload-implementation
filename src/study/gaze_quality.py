@@ -36,6 +36,7 @@ from src.eye_tracking.calibration import (
     CalibrationPoint,
     CalibrationQuality,
     ScreenCalibration,
+    correct_shift,
     find_calibration_objection,
     fit_calibration,
     measure_quality,
@@ -43,6 +44,7 @@ from src.eye_tracking.calibration import (
 from src.eye_tracking.gaze_estimation import GazeModel, RestingMouth, repeat_gaze
 from src.recording import (
     CALIBRATION,
+    CORRECTION,
     VALIDATION,
     Session,
     SessionError,
@@ -185,6 +187,8 @@ def refit_calibration(
     config = session_config(session)
     minimum = config.get("calibration.min_samples")
     calibration = fit_calibration(_calibration_points(session, gaze, CALIBRATION), minimum)
+    for point in _calibration_points(session, gaze, CORRECTION):  # older recordings have none
+        calibration, _ = correct_shift(calibration, point, minimum)
     quality = measure_quality(
         calibration,
         _calibration_points(session, gaze, VALIDATION),
@@ -196,9 +200,12 @@ def refit_calibration(
 
 
 def _find_visits(session: Session, label: str) -> dict[tuple[float, float], Any]:
-    """Return the rows of each point. If the calibration was repeated, only the last ones count."""
+    """Return the rows of each point. If a point was shown again, only the last time counts."""
     shown = session.samples[["trial_id", "target_x", "target_y"]]
-    visit = shown.ne(shown.shift()).any(axis=1).cumsum()
+    # Nothing is recorded while the eyes move to a point, not even to the same point as before.
+    pause_s = session_config(session).get("calibration.settle_s")
+    paused = session.samples["timestamp_s"].diff() > pause_s
+    visit = (shown.ne(shown.shift()).any(axis=1) | paused).cumsum()
     latest = {}
     for _, rows in shown[shown["trial_id"] == label].groupby(visit):
         latest[float(rows["target_x"].iloc[0]), float(rows["target_y"].iloc[0])] = rows.index

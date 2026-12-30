@@ -416,7 +416,8 @@ def test_session_records_everything_and_can_be_replayed(run_session, short_confi
     assert session.info["calibration"]["sample_noise"] == pytest.approx(0.02, rel=0.2)
     assert list(session.trials["trajectory"]) == ["circular", "rectangular"]
     np.testing.assert_allclose(session.trials["end_s"] - session.trials["start_s"], 8, atol=0.05)
-    assert {"calibration", "validation", "1", "2"} == set(session.samples["trial_id"])
+    points = {"calibration", "correction", "validation", "correction-1", "correction-2"}
+    assert set(session.samples["trial_id"]) == points | {"1", "2"}
     assert set(session.predictions["model"]) == set(ESTIMATORS)
 
     decisions = replay_session(session, tmp_path)
@@ -500,6 +501,71 @@ def test_poor_calibration_blocks_all_estimates(run_session, short_config, tmp_pa
     assert len(session.predictions) > 0 and session.predictions["level"].isna().all()
     assert set(session.predictions["indicator"]) == {"uncertain"}
     assert session.predictions["reason"].str.contains("calibration error").all()
+    assert count_differences(session.predictions, replay_session(session, tmp_path)) == 0
+
+
+# Correction before each trial. A calibration takes 28 s, and the point before a trial 2 s. In these tests
+# the space bar is always held, so that everything follows at once.
+
+
+class SlippingGaze(SimulatedFeed):
+    """Gaze that is shifted, as after a small head movement, or lost from some time on.
+
+    ``changes`` holds seconds after the start and the shift from then on in screen fractions, or None.
+    """
+
+    def __init__(self, clock, changes):
+        super().__init__(clock, blink_every_s=0, drop_share=0)
+        self.start, self.changes = clock(), changes
+
+    def _sample(self, time_s):
+        s = super()._sample(time_s)
+        shift = (0.0, 0.0)
+        for begin, change in self.changes:
+            shift = change if time_s - self.start >= begin else shift
+        if shift is None:
+            return GazeSample.lost(s.frame_id, time_s, s.space)
+        x, y = self.GAIN @ shift
+        return replace(s, x=s.x + x, y=s.y + y)
+
+
+def test_gaze_is_corrected_before_each_trial(run_session, short_config, tmp_path):
+    clock = FakeClock()
+    feed = SlippingGaze(clock, [(28.1, (0.05, -0.2)), (36.1, (-0.1, 0.15))])
+    plans = [plan(short_config, duration=6)] * 2
+    session = run_session(plans, feed=feed, clock=clock)
+    corrections = session.info["corrections"]
+    assert corrections["1"]["shift"] == pytest.approx([-0.05, 0.2], abs=0.02)
+    assert corrections["2"]["shift"] == pytest.approx([0.1, -0.15], abs=0.02)
+    for trial in summarize_session(session)["trials"]:
+        assert trial["median_distance_to_target_mm"] < 20  # each shift alone moves it by 30 mm or more
+    assert len(session.predictions) > 0
+    assert count_differences(session.predictions, replay_session(session, tmp_path)) == 0
+
+
+def test_correction_is_repeated_if_the_eyes_were_not_seen(run_session, short_config, caplog):
+    clock = FakeClock()
+    feed = SlippingGaze(clock, [(28.1, None), (30.1, (0.0, 0.1))])
+    session = run_session([plan(short_config, duration=4)], feed=feed, clock=clock)
+    assert "not seen long enough" in caplog.text
+    assert session.info["corrections"]["1"]["shift"] == pytest.approx([0, -0.1], abs=0.02)
+    rows = session.samples[session.samples["trial_id"] == "correction-1"]
+    assert len(rows) == pytest.approx(2 * 36, abs=4)
+
+
+def test_head_position_at_the_correction_counts_during_the_trial(
+    run_session, short_config, tmp_path
+):
+    limit = short_config.get("calibration.head_limits.shift_mm")
+    clock = FakeClock()
+    # Within the limit both times, but not compared with the calibration.
+    moves = [(28.1, 34, {"head_y": 0.8 * limit}), (34, 99, {"head_y": 1.6 * limit})]
+    session = run_session(
+        [plan(short_config, duration=8)], feed=MovingHead(clock, moves), clock=clock
+    )
+    assert session.info["corrections"]["1"]["head"]["y"] == 0.8 * limit
+    assert summarize_session(session)["trials"][0]["head_in_place"] == 1.0
+    assert not session.predictions["reason"].str.contains("head moved", na=False).any()
     assert count_differences(session.predictions, replay_session(session, tmp_path)) == 0
 
 
@@ -626,16 +692,16 @@ def test_moved_head_turns_the_indicator_gray_and_shows_the_way_back(
     views = []
     monkeypatch.setattr(src.app, "draw_trial", lambda _, view: views.append(replace(view)))
     clock = FakeClock()
-    # The calibration takes 26 s. The trial follows at once, because the space bar is held.
-    feed = MovingHead(clock, [(33, 35, {"head_x": 25})], blink_every_s=0)
+    # The trial starts 30 s after the session, see above.
+    feed = MovingHead(clock, [(37, 39, {"head_x": 25})], blink_every_s=0)
     session = run_session([plan(short_config, duration=16)], feed=feed, clock=clock)
     trial_start = session.trials["start_s"][0] - 50
     shown = {round(trial_start + i / 60, 1): view for i, view in enumerate(views)}
-    assert shown[32.8].head_correction == "" and shown[32.8].indicator is not Indicator.UNCERTAIN
-    assert shown[34.5].head_correction == "move right"
-    assert shown[34.5].indicator is Indicator.UNCERTAIN
-    assert shown[35.5].head_correction == ""
-    assert shown[41.0].indicator is not Indicator.UNCERTAIN
+    assert shown[36.8].head_correction == "" and shown[36.8].indicator is not Indicator.UNCERTAIN
+    assert shown[38.5].head_correction == "move right"
+    assert shown[38.5].indicator is Indicator.UNCERTAIN
+    assert shown[39.5].head_correction == ""
+    assert shown[45.0].indicator is not Indicator.UNCERTAIN
     reasons = session.predictions["reason"].dropna()
     assert reasons.str.contains("head moved").any()
 

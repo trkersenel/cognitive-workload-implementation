@@ -10,6 +10,9 @@ Three coordinate systems are involved (``CoordinateSpace``):
 Neither gazetimation nor the paper offers a calibration. This one shows points at known positions and
 fits a polynomial from uncalibrated gaze to ``NORMALIZED``. Its quality is measured on other points, which
 the fit never sees.
+
+A head never stays exactly where it was. ``correct_shift`` therefore moves the mapping with a single point,
+shown again before the quality is measured and before each trial.
 """
 
 from __future__ import annotations
@@ -133,6 +136,12 @@ class ScreenCalibration:
         scaled = (np.atleast_2d(camera_xy) - self._center) / self._scale
         return _terms(scaled, self.degree) @ self._coefficients
 
+    def moved(self, shift_xy: FloatArray) -> ScreenCalibration:
+        """Return the same mapping with all its results moved by ``shift_xy``, in screen fractions."""
+        moved = ScreenCalibration.from_dict(self.to_dict())
+        moved._coefficients[0] += shift_xy  # the constant term
+        return moved
+
     def transform(self, sample: GazeSample, face: FaceMeasurement | None = None) -> GazeSample:
         """Convert an uncalibrated sample to screen fractions. Lost samples stay lost.
 
@@ -178,6 +187,25 @@ def fit_calibration(points: Sequence[CalibrationPoint], min_samples: int) -> Scr
         np.array([point.screen_xy for point in usable], dtype=np.float64).reshape(-1, 2),
     )
     return calibration
+
+
+def correct_shift(
+    calibration: ScreenCalibration, point: CalibrationPoint, min_samples: int
+) -> tuple[ScreenCalibration, FloatArray]:
+    """Move a calibration so that the median gaze at one point lies on this point again.
+
+    A small head movement shifts the gaze by a similar distance everywhere on the screen, and one point
+    is enough to undo that. Nothing else changes: if the gaze follows only a part of a movement, or is
+    noisy, it still does.
+
+    Returns:
+        The moved calibration, and by how much it was moved, in screen fractions.
+    """
+    if len(point.camera_xy) < min_samples:
+        raise CalibrationError("Your eyes were not seen long enough at the point in the middle")
+    seen = np.median(calibration.to_screen(point.camera_xy), axis=0)
+    shift = np.array(point.screen_xy) - seen
+    return calibration.moved(shift), shift
 
 
 def measure_quality(

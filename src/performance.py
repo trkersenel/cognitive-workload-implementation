@@ -83,7 +83,6 @@ def summarize_latency(values_ms: Sequence[float] | FloatArray) -> dict[str, floa
 
 def summarize_session(session: Session) -> dict[str, Any]:
     """Compute the performance figures of all trials of a session."""
-    head = read_head_rule(session)
     trials = []
     for trial in session.trials.itertuples():
         samples = session.samples[session.samples["trial_id"] == trial.trial_id]
@@ -94,6 +93,7 @@ def summarize_session(session: Session) -> dict[str, Any]:
         target = samples[["target_x", "target_y"]].to_numpy(np.float64)
         times = samples["timestamp_s"].to_numpy(np.float64)
         distance = np.linalg.norm((gaze - target) * session.info["screen_mm"], axis=1)
+        head = read_head_rule(session, trial.trial_id)
         trials.append(
             {
                 "trial_id": trial.trial_id,

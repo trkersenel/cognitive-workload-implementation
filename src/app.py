@@ -25,6 +25,7 @@ from src.eye_tracking.calibration import (
     CalibrationPoint,
     CalibrationQuality,
     ScreenCalibration,
+    correct_shift,
     find_calibration_objection,
     fit_calibration,
     load_calibration,
@@ -42,7 +43,13 @@ from src.eye_tracking.head_position import (
 )
 from src.performance import ResourceMeter
 from src.realtime import Indicator, MonitorState, WorkloadMonitor
-from src.recording import CALIBRATION, VALIDATION, SessionWriter
+from src.recording import (
+    CALIBRATION,
+    CORRECTION,
+    VALIDATION,
+    SessionWriter,
+    correction_label,
+)
 from src.stimulus import Stimulus
 from src.synchronization import TargetTrack
 from src.visualization.dashboard import (
@@ -168,17 +175,17 @@ class SessionRunner:
         """Run a session of trials. Raises ``SessionCancelled`` if the user stops it."""
         with self._prepared():
             for number, plan in enumerate(plans, start=1):
-                self._place_head(
-                    self.head_place,
-                    self._head_limits,
+                calibration, place = self._correct_gaze(
+                    str(number),
                     [
-                        f"Trial {number} of {len(plans)}: follow the white target with your eyes only.",
+                        f"Trial {number} of {len(plans)}: look at the point in the middle until it moves.",
+                        "Then follow it with your eyes only. Keep your head still all the time.",
                         f"{plan.stimulus.trajectory.value}, {plan.stimulus.speed_name}, "
                         f"{plan.duration_s:.0f} seconds",
                         "SPACE: start     ESC: quit",
                     ],
                 )
-                self._run_trial(str(number), plan)
+                self._run_trial(str(number), plan, calibration, place)
 
     def check_speech(self, periods: Sequence[SpeechPeriod]) -> None:
         """Record the gaze at a still point, silent and speaking, instead of trials."""
@@ -375,6 +382,9 @@ class SessionRunner:
         mouth = self._learn_mouth(shown)
         calibration = fit_calibration(_read_points(shown, mouth), minimum)
         calibration.mouth = mouth
+        # As before each trial, so that the error is measured under the same conditions.
+        again = self._show_points([CENTER], CORRECTION)
+        calibration, _ = correct_shift(calibration, _read_points(again, mouth)[0], minimum)
         checks = self._show_points(self.config.get("calibration.validation_points"), VALIDATION)
         self.quality = measure_quality(
             calibration,
@@ -383,12 +393,37 @@ class SessionRunner:
             self.screen.size_mm,
             self.config.get("calibration.viewing_distance_mm"),
         )
-        faces = [face for point in shown + checks for face in point.faces]
+        faces = [face for point in shown + again + checks for face in point.faces]
         place = average_place(faces)
         if share_in_place(faces, place, self._head_limits) < MIN_SHARE_IN_PLACE:
             raise CalibrationError("Your head moved. Please keep it still until the last point")
         self.head_place = place
         self.calibration = calibration
+
+    def _correct_gaze(
+        self, trial_id: str, lines: Sequence[str]
+    ) -> tuple[ScreenCalibration, HeadPlace]:
+        """Let the person look at one point right before a trial, and correct the gaze with it.
+
+        Returns:
+            The calibration for this trial, and the head position it holds for.
+        """
+        minimum = self.config.get("calibration.min_samples")
+        problem: list[str] = []
+        while True:
+            self._place_head(self.head_place, self._head_limits, [*problem, *lines])
+            [shown] = self._show_points([CENTER], correction_label(trial_id))
+            [point] = _read_points([shown], self.calibration.mouth)
+            try:
+                calibration, shift = correct_shift(self.calibration, point, minimum)
+            except CalibrationError as error:
+                logger.warning("Correction before trial %s failed: %s", trial_id, error)
+                problem = [str(error)]
+                continue
+            place = average_place(shown.faces)
+            corrections = self.writer.info.setdefault("corrections", {})
+            corrections[trial_id] = {"shift": shift, "head": asdict(place)}
+            return calibration, place
 
     def _learn_mouth(self, shown: Sequence[ShownPoint]) -> RestingMouth | None:
         """Return the resting mouth if the configured gaze calculation needs it."""
@@ -471,7 +506,9 @@ class SessionRunner:
 
     # Trials
 
-    def _run_trial(self, trial_id: str, plan: TrialPlan) -> None:
+    def _run_trial(
+        self, trial_id: str, plan: TrialPlan, calibration: ScreenCalibration, place: HeadPlace
+    ) -> None:
         stimulus = plan.stimulus
         monitor = WorkloadMonitor(self.models, self.config, self._clock)
         reference_s = max(plan.duration_s, self.config.get("stimulus.duration_s"))
@@ -483,7 +520,7 @@ class SessionRunner:
             show_feedback=self.config.get("realtime.show_feedback"),
             model=main_model.name,
             evidence=_evidence(main_model),
-            head_place=self.head_place,
+            head_place=place,
             # Where the target does not pass: inside the circle and the rectangle, above the wave.
             panel_at=(0.5, 0.13 if stimulus.trajectory is TrajectoryType.SINUSOIDAL else 0.5),
         )
@@ -530,14 +567,12 @@ class SessionRunner:
             ready = [o for o in waiting if o.sample.timestamp_s <= track.last_time]
             waiting = waiting[len(ready) :]
             for observation in ready:
-                sample = self.calibration.transform(observation.sample, observation.face)
+                sample = calibration.transform(observation.sample, observation.face)
                 if sample.timestamp_s < started:
                     continue
                 target = track.at(sample.timestamp_s)
                 if observation.face is not None:
-                    correction = find_head_correction(
-                        observation.face, self.head_place, self._head_limits
-                    )
+                    correction = find_head_correction(observation.face, place, self._head_limits)
                     if not correction:
                         moved_since = None
                     elif moved_since is None:

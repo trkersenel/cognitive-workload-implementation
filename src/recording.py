@@ -94,8 +94,13 @@ OLDER_SAMPLE_COLUMNS = tuple(
     COLUMNS["samples"][: COLUMNS["samples"].index(last) + 1]
     for last in ("output_latency_ms", "arrow_y")
 )
-# Trial ids of samples outside a trial.
-CALIBRATION, VALIDATION = "calibration", "validation"
+# Trial ids of samples outside a trial. The point shown before trial 2 has the id "correction-2".
+CALIBRATION, VALIDATION, CORRECTION = "calibration", "validation", "correction"
+
+
+def correction_label(trial_id: str) -> str:
+    """Return the trial id for the samples of the point before a trial."""
+    return f"{CORRECTION}-{trial_id}"
 
 
 class SessionError(ValueError):
@@ -254,9 +259,14 @@ def read_face(row: Any) -> FaceMeasurement | None:
     return face if is_measured(face) else None
 
 
-def read_head_rule(session: Session) -> tuple[HeadPlace, HeadLimits] | None:
-    """Return the head position of the calibration and its limits, or None for older sessions."""
-    place = session.info.get("calibration", {}).get("head")
+def read_head_rule(session: Session, trial_id: str) -> tuple[HeadPlace, HeadLimits] | None:
+    """Return where the head had to be during a trial, or None for sessions that did not check it.
+
+    This is the position at the point before the trial. Older sessions have no such point and used the
+    position of the calibration.
+    """
+    correction = session.info.get("corrections", {}).get(trial_id)
+    place = (correction or session.info.get("calibration", {})).get("head")
     if place is None:
         return None
     limits = session_config(session).get("calibration.head_limits")
@@ -274,12 +284,12 @@ def replay(session: Session, live_models: Path) -> pd.DataFrame:
     objection = calibration.get("objection", "")
     models = load_live_models(live_models, config, calibration["sample_noise"], objection)
     monitor = WorkloadMonitor(models, config)
-    head = read_head_rule(session)
     onset_s = config.get("preprocessing.discard_onset_s")
     rows = []
     for trial in session.trials.itertuples():
         stimulus = _stimulus_of(trial, config)
         monitor.start_trial(stimulus.extent(config.get("stimulus.duration_s")), stimulus.speed_name)
+        head = read_head_rule(session, trial.trial_id)
         for row in session.samples[session.samples["trial_id"] == trial.trial_id].itertuples():
             if row.timestamp_s < trial.start_s + onset_s:
                 continue

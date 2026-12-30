@@ -139,11 +139,32 @@ the screen, and 10 mm up or down by 90 to 145 mm. Millimetres are approximate, b
 camera is assumed.
 
 **Calibration.** The user looks at 9 points. An affine or quadratic mapping is chosen by leaving out one point
-at a time. Four *other* points then measure the error, in millimetres and degrees, and the noise. The result
+at a time. The point in the middle is then shown again for the correction described below. Four *other* points
+measure the error, in millimetres and degrees, and the noise. The result
 is shown with the models it permits, and can be accepted or repeated. Above an error of 3 degrees (29 mm) no
 workload is estimated. The limit is an assumption: a wrong but *constant* mapping hardly affects the Kalman model
 (MCC 0.19 to 0.24 for errors up to 60 mm in a simulation), but a large error is a sign that the gaze depends on
 something else than the eyes.
+
+**Correction before each trial.** A head never stays exactly where it was, and 1 mm moves the point of `gazetimation` by
+about 1 cm on the screen. Right before each trial, the user therefore looks at a point in the middle for 2 s. The whole
+mapping is moved until the gaze lies on this point. Eye trackers have the same procedure and call it drift correction.
+The paper does not mention one, so this is an addition of this project.
+
+It removes a shift that is the same everywhere on the screen, and nothing else: a gaze that follows only a part of a
+movement still does. It was tried on the recording of the [first speech check](#first-speech-check), which was made
+before. Each of the four points that measure the error served as the correction for the other three:
+
+| Calculation | Error of three calibrations, mean | With the correction |
+|---|---|---|
+| `gazetimation` | 5.3 degrees | 2.3 degrees |
+| `gazetimation_fixed_mouth` | 6.2 degrees | 2.4 degrees |
+| `gazetimation_arrow` | 3.0 degrees | 3.3 degrees |
+| `head_compensated` | 2.6 degrees | 1.9 degrees |
+
+**It does not last.** The head keeps moving during a trial. In the four parts of that recording, each about as long as a
+trial, the person looked at the middle all the time. The gaze of `gazetimation` was 73 to 90 mm away from it without the
+correction (median of each part), and 17 to 63 mm with it.
 
 **Time.** Camera, display and models share one monotonic clock. The target position is stored for every drawn
 image and interpolated at the time of each gaze sample. It is never extrapolated, and unknown if the display
@@ -343,6 +364,7 @@ gaze numbers were simulated, since a still portrait cannot follow a target.
 | Head pose fit | RANSAC, 3 mm tolerance | Least squares | RANSAC found no solution in any of 135 frames of the test portrait. `webcam.pose_fit: library` restores it |
 | Calibration | Not described | 9 points plus 4 for validation | Camera pixels say nothing about the screen |
 | Head position | Not described | Outline to fill, gray indicator after a movement | The calibration only holds for one head position |
+| Correction | Not described | One point before each trial | Even small head movements shift the gaze |
 | Smoothing | "Temporal smoothing" | Mean of 8 frames | Default of `gazetimation` |
 | Window, step, votes | Not stated | 8 s, 1 s, 5 | Assumptions |
 | Main model | Text suggests adaptive B-spline | Kalman | The only usable one under webcam conditions. The others run too |

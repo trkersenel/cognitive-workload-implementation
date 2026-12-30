@@ -8,6 +8,7 @@ from src.eye_tracking.calibration import (
     CalibrationError,
     CalibrationPoint,
     ScreenCalibration,
+    correct_shift,
     find_calibration_objection,
     fit_calibration,
     load_calibration,
@@ -68,6 +69,40 @@ def test_quality_reports_the_noise_and_a_shift_that_was_put_in():
     quality = measure_quality(calibration, shifted, 15, SCREEN_MM, 550)
     assert quality.accuracy_mm == pytest.approx(29, rel=0.01)
     assert quality.accuracy_deg == pytest.approx(np.degrees(np.arctan(29 / 550)), rel=0.01)
+
+
+@pytest.mark.parametrize("bend", [0, 60])
+def test_correction_removes_a_constant_shift_and_nothing_else(bend):
+    calibration = fit_calibration(record(GRID, bend=bend), 15)
+    before = calibration.to_screen(camera_from_screen(CHECKS, bend))
+
+    def look(xy, shift=(0.04, -0.1), share=1.0):
+        """The gaze lies ``shift`` away and follows only a share of each movement."""
+        return camera_from_screen((np.array(xy) - 0.5) * share + 0.5 + shift)
+
+    # With a constant shift, the errors are the same as without one.
+    straight = fit_calibration(record(GRID), 15)
+    point = CalibrationPoint((0.5, 0.5), look([(0.5, 0.5)] * 20))
+    corrected, shift = correct_shift(straight, point, 15)
+    np.testing.assert_allclose(shift, (-0.04, 0.1), atol=1e-6)
+    np.testing.assert_allclose(corrected.to_screen(look(CHECKS)), CHECKS, atol=1e-6)
+
+    # A gaze that follows half of the way still does so. Distances between points never change.
+    half = corrected.to_screen(look(CHECKS, share=0.5)) - 0.5
+    np.testing.assert_allclose(half, (np.array(CHECKS) - 0.5) / 2, atol=1e-6)
+    moved, shift = correct_shift(calibration, point, 15)
+    after = moved.to_screen(camera_from_screen(CHECKS, bend))
+    np.testing.assert_allclose(after - before, np.tile(shift, (4, 1)), atol=1e-9)
+    np.testing.assert_allclose(calibration.to_screen(camera_from_screen(CHECKS, bend)), before)
+
+
+def test_correction_uses_the_median_and_needs_enough_samples():
+    calibration = fit_calibration(record(GRID), 15)
+    xy = np.vstack([camera_from_screen([(0.5, 0.4)] * 20), camera_from_screen([(0.9, 0.9)] * 5)])
+    _, shift = correct_shift(calibration, CalibrationPoint((0.5, 0.5), xy), 15)
+    np.testing.assert_allclose(shift, (0, 0.1), atol=1e-6)
+    with pytest.raises(CalibrationError, match="not seen long enough"):
+        correct_shift(calibration, CalibrationPoint((0.5, 0.5), xy[:14]), 15)
 
 
 def test_only_an_inaccurate_calibration_is_objected_to():

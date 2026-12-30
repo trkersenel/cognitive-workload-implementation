@@ -28,6 +28,7 @@ from src.eye_tracking.gaze_estimation import (
 from src.main import main
 from src.recording import SessionError, SessionWriter, read_session
 from src.study.gaze_quality import (
+    _calibration_points,
     evaluate_speech_check,
     find_mouth_movement,
     find_shift,
@@ -343,12 +344,36 @@ def test_calibration_fitted_again_equals_the_one_used_live(record):
     assert asdict(quality).items() <= session.info["calibration"].items()
 
     # The person repeated the calibration. The first attempt has to be ignored.
-    first = session.samples[session.samples["trial_id"].isin(["calibration", "validation"])]
+    points = ["calibration", "correction", "validation"]
+    first = session.samples[session.samples["trial_id"].isin(points)]
     spoiled = first.assign(camera_x=first["camera_x"] * 3)
     twice = pd.concat([spoiled, session.samples], ignore_index=True)
     session = replace(session, samples=twice)
     again, _ = refit_calibration(session, uncalibrated_gaze(session, GazeModel.GAZETIMATION))
     assert again.to_dict() == calibration.to_dict()
+
+
+def test_older_recordings_without_a_correction_are_evaluated_as_before(record):
+    session = record(chin_mm=5.0)
+    older = replace(session, samples=session.samples[session.samples["trial_id"] != "correction"])
+    older = replace(older, samples=older.samples.reset_index(drop=True))
+    calibration, quality = refit_calibration(older, uncalibrated_gaze(older, GazeModel.GAZETIMATION))
+    assert calibration.degree and quality.accuracy_deg < 1
+
+
+def test_only_the_last_visit_of_a_point_counts_even_if_nothing_came_between(record):
+    """This happens if the point before a trial had to be shown again."""
+    session = record(chin_mm=5.0)
+    again = session.samples[session.samples["trial_id"] == "correction"]
+    first = again.assign(timestamp_s=again["timestamp_s"] - 2.1, camera_x=0.0)
+    twice = pd.concat([first, session.samples], ignore_index=True).sort_values("timestamp_s")
+    twice = replace(session, samples=twice.reset_index(drop=True))
+    expected = _calibration_points(
+        session, uncalibrated_gaze(session, GazeModel.GAZETIMATION), "correction"
+    )
+    found = _calibration_points(twice, uncalibrated_gaze(twice, GazeModel.GAZETIMATION), "correction")
+    assert len(found) == len(expected) == 1
+    np.testing.assert_array_equal(found[0].camera_xy, expected[0].camera_xy)
 
 
 # One digit
