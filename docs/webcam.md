@@ -127,16 +127,31 @@ workload are computed, it only decides which gaze is used.
    where the head is, and a short text says how to move. The calibration only starts once the head is in place.
 2. The median head position during the calibration becomes the reference. If the head left it for more than 20% of the
    time, the calibration has to be repeated.
-3. Before each trial, and with `--reuse-calibration`, the head has to be back at the reference.
-4. During a trial, gaze recorded with the head more than 10 mm to the side, up or down, 30 mm nearer or farther, or
-   turned by more than 5 degrees counts as lost. After half a second the indicator turns gray, and the outline and
-   the way back are shown. Estimates return when the 8 s window is free of the movement.
+3. Before each trial, and with `--reuse-calibration`, the head has to be back at the reference: within 10 mm to the
+   side, up or down, 30 mm nearer or farther, and 5 degrees of rotation (`calibration.head_return_limits`).
+4. The head position at the point shown right before the trial becomes the reference for this trial, because the gaze
+   is corrected there (see below).
+5. During the trial, gaze recorded with the head more than 5 mm to the side, up or down, 20 mm nearer or farther, or
+   turned by more than 3 degrees counts as lost (`calibration.head_limits`, also used within a calibration). After half
+   a second the indicator turns gray, and the outline and the way back are shown. Estimates return when the 8 s window
+   is free of the movement.
 
-The limits are assumptions (`calibration.head_limits`). In the second session with a person 98% of the calibration
-was within them, in the third the whole trial. They stop large movements but **do not make the gaze accurate**: with
-the calibrations of these sessions, a shift of 10 mm to the side moves the point of `gazetimation` by about 50 mm on
-the screen, and 10 mm up or down by 90 to 145 mm. Millimetres are approximate, because the field of view of the
-camera is assumed.
+**Why 5 mm?** Until the first speech check the limit was 10 mm, which is far too wide for `gazetimation`. With the
+calibrations of three recordings, 10 mm to the side move its gaze point by about 50 mm on the screen, and 10 mm up or
+down by 90 to 145 mm. Distance and rotation matter much less. The four parts of the speech check show what a person
+without a support for the head can hold. The first 2 s of each part served as the reference:
+
+| Largest movement: shift, distance, rotation | Time in place, by part | Error of `gazetimation` while in place, median |
+|---|---|---|
+| 10 mm, 30 mm, 5 degrees | 100%, 100%, 100%, 100% | 37 mm |
+| **5 mm, 20 mm, 3 degrees** | 100%, 92%, 77%, 100% | 34 mm |
+| 4 mm, 15 mm, 2 degrees | 92%, 53%, 52%, 90% | 27 mm |
+| 3 mm, 10 mm, 2 degrees | 54%, 43%, 14%, 90% | 23 mm |
+
+Only 3 to 4 mm would keep the usual error below 3 degrees (29 mm), but then a trial would often have no estimate at
+all, because 80% of each window must be usable. 5 mm is a compromise that stops large movements. It does not make the
+gaze accurate. **Resting the head against something helps more than any limit**, as long as the chin stays free for
+speaking. Millimetres are approximate, because the field of view of the camera is assumed.
 
 **Calibration.** The user looks at 9 points. An affine or quadratic mapping is chosen by leaving out one point
 at a time. The point in the middle is then shown again for the correction described below. Four *other* points

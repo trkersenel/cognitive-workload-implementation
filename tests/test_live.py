@@ -563,7 +563,7 @@ def test_head_position_at_the_correction_counts_during_the_trial(
     session = run_session(
         [plan(short_config, duration=8)], feed=MovingHead(clock, moves), clock=clock
     )
-    assert session.info["corrections"]["1"]["head"]["y"] == 0.8 * limit
+    assert session.info["corrections"]["1"]["head"]["y"] == pytest.approx(0.8 * limit)
     assert summarize_session(session)["trials"][0]["head_in_place"] == 1.0
     assert not session.predictions["reason"].str.contains("head moved", na=False).any()
     assert count_differences(session.predictions, replay_session(session, tmp_path)) == 0
@@ -710,6 +710,19 @@ def test_moved_head_turns_the_indicator_gray_and_shows_the_way_back(
     in_place = summarize_session(session)["trials"][0]["head_in_place"]
     assert in_place == pytest.approx(14 / 16, abs=0.02)
     assert "head in place" in format_summary(summarize_session(session))
+
+
+def test_trial_may_start_farther_away_than_the_head_may_move_during_it(run_session, short_config):
+    wide = short_config.get("calibration.head_return_limits.shift_mm")
+    narrow = short_config.get("calibration.head_limits.shift_mm")
+    assert narrow < 0.9 * wide
+    clock, start = FakeClock(), 0.9 * wide
+    moves = [(28.1, 34, {"head_y": start}), (34, 99, {"head_y": start + 1.2 * narrow})]
+    feed = MovingHead(clock, moves, blink_every_s=0, drop_share=0)
+    session = run_session([plan(short_config, duration=8)], feed=feed, clock=clock)
+    until_moved = (34 - (session.trials["start_s"][0] - 50)) / 8
+    in_place = summarize_session(session)["trials"][0]["head_in_place"]
+    assert in_place == pytest.approx(until_moved, abs=0.01) and 0.4 < in_place < 0.6
 
 
 def test_calibration_starts_only_with_the_head_in_the_outline(run_session, short_config):

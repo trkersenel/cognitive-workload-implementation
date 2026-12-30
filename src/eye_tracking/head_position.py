@@ -1,8 +1,9 @@
 """Where the head has to be, and whether it is there.
 
 A calibration only holds for the head position it was made at. The paper does not describe any control
-of the head. Here the person first moves into a rough outline, the place of the head during calibration
-becomes the reference, and gaze recorded away from it is not used.
+of the head. Here the person first moves into a rough outline. The place of the head during calibration is
+the one to return to before each trial. The place at the point shown right before the trial is the
+reference during it, and gaze recorded away from there is not used.
 """
 
 from __future__ import annotations

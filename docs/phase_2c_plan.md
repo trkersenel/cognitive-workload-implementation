@@ -307,7 +307,8 @@ The first speech check shows two causes of a wrong gaze point that need differen
 |---|---|---|
 | Speaking moves the chin and the corners of the mouth, and the calculation takes this for a head movement | Place these three points by the upper face. The rest of the paper's calculation stays | **Built** as `gazetimation_fixed_mouth`. On the first recording, the shift falls from 115 mm to 12 mm (0 to 20). The calibration error stays at 5 to 7 degrees |
 | The head moves. 1 mm shifts the gaze point of `gazetimation` by about 1 cm | A correction with the point shown before each trial | **Built.** On the first recording, the calibration error falls from 5.3 to 2.3 degrees. After half a minute, up to 6 cm are back |
-| | A narrower limit than today's 10 mm, a support for the head | Not tried. The support must leave the chin free, because people speak |
+| | A narrower limit than 10 mm | **Built** with 5 mm. People cannot hold less without a support, and it is not enough for `gazetimation` ([numbers](webcam.md#how-it-works)) |
+| | A support for the head | Not tried. It must leave the chin free, because people speak |
 
 `gazetimation_arrow` and `head_compensated` stay candidates as well. Every remedy is an addition of this project and not
 part of the paper, and is reported as such. The published calculation is always reported next to it.

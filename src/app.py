@@ -159,6 +159,7 @@ class SessionRunner:
         self._canvas = self._empty.copy()
         self._face: FaceMeasurement | None = None
         self._head_limits = HeadLimits(**config.get("calibration.head_limits"))
+        self._return_limits = HeadLimits(**config.get("calibration.head_return_limits"))
         self._recent: deque[GazeSample] = deque(maxlen=RECENT_SAMPLES)
         writer.info.update(
             source=feed.source,
@@ -207,7 +208,7 @@ class SessionRunner:
                         "Keep your head still.",
                     ]
                 task.append("SPACE: start     ESC: quit")
-                self._place_head(self.head_place, self._head_limits, task)
+                self._place_head(self.head_place, self._return_limits, task)
                 finished.append(self._show_digits(period))
                 self.writer.save()
 
@@ -411,7 +412,7 @@ class SessionRunner:
         minimum = self.config.get("calibration.min_samples")
         problem: list[str] = []
         while True:
-            self._place_head(self.head_place, self._head_limits, [*problem, *lines])
+            self._place_head(self.head_place, self._return_limits, [*problem, *lines])
             [shown] = self._show_points([CENTER], correction_label(trial_id))
             [point] = _read_points([shown], self.calibration.mouth)
             try:
