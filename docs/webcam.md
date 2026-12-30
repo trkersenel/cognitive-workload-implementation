@@ -64,7 +64,7 @@ python3.13 -m src.main speech-check
 
 The eyes stay at the same place, so a gaze point that moves with the mouth is wrong. The result is the typical shift per
 spoken digit for all three gaze calculations, without the movement that also happens in silence. Up to 10% of the
-screen height is accepted ([how it is measured, and why 10%](phase_2c_plan.md#2-speech-check-ready-not-yet-run-with-a-person)).
+screen height is accepted ([how it is measured, and why 10%](phase_2c_plan.md#2-speech-check-recorded-once-no-verdict-yet)).
 No sound is recorded. `speech-check --session recordings/<session>` evaluates a recording again.
 
 `python3.13 -m src.main replay recordings/<session>` runs a recording through the models again and compares
@@ -265,6 +265,41 @@ pixels). The two alternatives depend less on the head position and follow more o
 `gazetimation` is still the default, because this project reproduces the paper. The paper reports no webcam
 accuracy, so its result cannot be compared with these numbers.
 
+### First speech check
+
+One person looked at digits in the middle of the screen, 28 in silence and 28 while saying them aloud. The lips moved
+with 25 of the spoken digits and with none of the silent ones, so the recording counts. The result, by the
+[rules](phase_2c_plan.md#2-speech-check-recorded-once-no-verdict-yet) fixed before it was made:
+
+| Calculation | Calibration error | Shift per spoken digit [95% interval] | Verdict, with a limit of 18 mm |
+|---|---|---|---|
+| `gazetimation` (default, as in the paper) | 5.7 degrees | 115 mm [53, 161] | None, the calibration error is above 3 degrees |
+| `gazetimation_arrow` | 3.0 degrees | 1266 mm [255, 2010] | None, only 16 digits could be measured |
+| `head_compensated` | 1.9 degrees | 17 mm [0, 26] | None, only 16 digits could be measured |
+
+**No calculation passes, and none formally fails.** The recording still shows four things.
+
+**Speaking moves the gaze point of the default calculation.** All 16 digits moved it by at least 14 mm, and four of them
+by 13 to 27 cm. The median is 36 mm, against 7 mm in silence. The poor calibration is not the reason: with three other
+calibrations, one of them accurate to 1.7 degrees, the shift is 82 to 119 mm, and every interval starts at 39 mm or
+more.
+
+**The mouth is the cause.** The chin and the corners of the mouth were put back to where they lay during calibration,
+moving only with the upper face. The same calculation on the same recording then gives 12 mm [0, 19]. This was tried
+outside the application, which still uses the points as the paper's library does.
+
+**The default calculation hardly tolerates head movements.** The calibration failed three times, with 4.9 to 5.7
+degrees. Between its points and the check of its error, the head sank by 2 to 3 mm. This explains about three quarters
+of the vertical error, because 1 mm shifts the gaze point by about 1 cm on the screen: the whole calibrated height
+covers only 25 to 39 pixels of the camera image. The outline for the head allows 10 mm, which is far too much here.
+
+**The vertical direction of `head_compensated` is not reliable either.** While speaking, the person held the head 3 to 4
+degrees higher, and the gaze point lay about 6 cm higher all the time. The table does not contain this, because the
+check removes slow changes.
+
+Blinks hid 9 of the 25 spoken digits. The person blinked about 25 times per minute while speaking and 4 to 10 times in
+silence. Since then, the check has 48 digits per condition instead of 28.
+
 ## Performance
 
 MacBook Air M1, 8 GB, macOS 27, Python 3.13, no GPU. **The camera was replaced by a still, public-domain portrait
@@ -318,8 +353,8 @@ With the library's own fit, the port returns the same numbers as the original co
 - **Head movements after calibration shift the gaze**, even those too small for the warning.
 - **Vertical gaze is weak.** In the best session with a person, the default calculation followed only 29% of the
   vertical movement. This pushes the estimate towards "low".
-- **Speaking may move the gaze point** of the default calculation. The [speech check](#speech-check) measures how much.
-  There is no result yet.
+- **Speaking moves the gaze point** of the default calculation, typically by several centimetres
+  ([first speech check](#first-speech-check)). While a person speaks, "high" may mean nothing else.
 - The Kalman model scales gaze with the range of the target, as in the paper. It needs to know the target.
 - `confidence` is how far the eyes are open, from 0 to 1, because neither MediaPipe nor `gazetimation` reports a
   confidence per frame. It is not a probability.

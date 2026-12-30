@@ -102,6 +102,9 @@ of the face. Video is never recorded unless the configuration asks for it.
 recognizes 51% of the high workload windows. Green does not mean that workload is low. The other models do
 not work under these conditions, and the application says so instead of showing a result.
 
+**Speaking disturbs it.** The paper's gaze calculation uses the chin and the corners of the mouth. In a first check
+with a person, each spoken digit moved the gaze point, typically by several centimetres.
+
 [Usage, performance, deviations from the paper and limitations](docs/webcam.md)
 
 ## Method
