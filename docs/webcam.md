@@ -88,7 +88,7 @@ contained speaking. The check measures it in about five minutes and needs neithe
 python3.13 -m src.main speech-check
 ```
 
-1. Calibrate as usual.
+1. Calibrate as for the [gaze check](#gaze-check).
 2. Look at the middle of the screen in six parts of 34 s. A digit appears there and changes every 2 s.
 3. The parts change between silent and speaking. When speaking, say each digit aloud, in your own language.
 
@@ -180,8 +180,9 @@ without a support for the head can hold. The first 2 s of each part served as th
 
 Only 3 to 4 mm would keep the usual shift below 3 degrees (29 mm), but then a trial would often have no estimate at
 all, because 80% of each window must be usable. 5 mm is a compromise that stops large movements. It does not make the
-gaze accurate. **Resting the head against something helps more than any limit**, as long as the chin stays free for
-speaking. Millimetres are approximate, because the field of view of the camera is assumed.
+gaze accurate. **Resting the head against something should help more than any limit**, as long as the chin stays free for
+speaking. This has not been measured yet. Millimetres are approximate, because the field of view of the camera is
+assumed.
 
 **Calibration.** The user looks at 9 points. An affine or quadratic mapping is chosen by leaving out one point
 at a time. The point in the middle is then shown again for the correction described below. Four *other* points

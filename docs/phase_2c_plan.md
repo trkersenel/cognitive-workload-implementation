@@ -40,7 +40,7 @@ to it under its own name.
 | Target on the paths of the dataset, matched to the gaze in time | Exists | `src/stimulus.py`, `src/synchronization.py` |
 | Live decisions, majority vote, gray state | Exists | `src/realtime.py` |
 | Screen without indicator and gaze, for participants | Partly. A warning still appears when the head moves | `realtime --hide-feedback` |
-| Recording and exact replay | Exists, with one calibration per recording | `src/recording.py` |
+| Recording and exact replay | Exists, with one calibration per recording and a correction before each trial | `src/recording.py` |
 | MCC, balanced accuracy, precision, recall, scores per person | Exists | `src/evaluation/metrics.py`, `experiments.py` |
 | All four models at 30 Hz, tested on held-out people | Exists for the dataset | `src/evaluation/live_models.py` |
 | Labelled webcam trials in the format of the offline experiments | Exists, but no command uses it | `to_trials` in `src/recording.py` |
