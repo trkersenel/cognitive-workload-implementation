@@ -124,7 +124,10 @@ class OpenCvDisplay:
 
 @dataclass
 class TrialView:
-    """Everything the trial screen shows. Positions are screen fractions."""
+    """Everything the trial screen shows. Positions are screen fractions.
+
+    ``model`` is empty if there are no workload estimates.
+    """
 
     target: tuple[float, float]
     gaze: tuple[float, float] | None = None
@@ -302,12 +305,13 @@ def _draw_panel(canvas: Image, view: TrialView) -> None:
     tracking = "eyes tracked" if view.tracking else "EYES LOST"
     quality = f"valid {view.valid_share:.0%}   {view.fps:.0f} frames/s"
     _write(canvas, f"{tracking}   {quality}", left, y + 20)
-    cv2.rectangle(canvas, (left, y + 38), (left + 28, y + 66), INDICATOR_COLORS[view.indicator], -1)
-    label = f"workload: {view.indicator.name.lower()}"
-    _write(canvas, label, left + 40, y + 59, 0.7)
+    if view.model:
+        color = INDICATOR_COLORS[view.indicator]
+        cv2.rectangle(canvas, (left, y + 38), (left + 28, y + 66), color, -1)
+        _write(canvas, f"workload: {view.indicator.name.lower()}", left + 40, y + 59, 0.7)
+        _write(canvas, f"model: {view.model}", left, y + 116, 0.48, DIM_TEXT)
+        _write(canvas, view.evidence, left, y + 138, 0.48, DIM_TEXT)
     if view.head_correction:
         _write(canvas, f"HEAD MOVED: {view.head_correction}", left, y + 92, 0.6, OUT_OF_PLACE)
     elif view.reason:
         _write(canvas, view.reason, left, y + 92, 0.48, DIM_TEXT)
-    _write(canvas, f"model: {view.model}", left, y + 116, 0.48, DIM_TEXT)
-    _write(canvas, view.evidence, left, y + 138, 0.48, DIM_TEXT)

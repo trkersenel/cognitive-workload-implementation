@@ -1,4 +1,4 @@
-"""Runs a webcam session: camera check, calibration, pursuit trials or speech check, recording.
+"""Runs a webcam session: camera check, calibration, pursuit trials or digits to read, recording.
 
 Everything here runs in the main thread, once per displayed image. The camera has its own thread inside
 the feed. All times come from one monotonic clock.
@@ -33,7 +33,7 @@ from src.eye_tracking.calibration import (
     save_calibration,
 )
 from src.eye_tracking.feeds import GazeFeed, Observation
-from src.eye_tracking.gaze_estimation import GazeModel, RestingMouth
+from src.eye_tracking.gaze_estimation import GazeModel, RestingMouth, repeat_gaze
 from src.eye_tracking.head_position import (
     HeadLimits,
     HeadPlace,
@@ -44,6 +44,7 @@ from src.eye_tracking.head_position import (
 from src.performance import ResourceMeter
 from src.realtime import Indicator, MonitorState, WorkloadMonitor
 from src.recording import (
+    AFTERWARDS,
     CALIBRATION,
     CORRECTION,
     VALIDATION,
@@ -151,6 +152,7 @@ class SessionRunner:
         self.quality: CalibrationQuality | None = None
         self.head_place: HeadPlace | None = None
         self.models: list[LiveModel] = []
+        self.other_errors: dict[str, float] = {}  # degrees, of the gaze calculations not used live
         self._live_models = live_models
         self._calibration_path = calibration_path
         self._reuse_calibration = reuse_calibration
@@ -175,18 +177,18 @@ class SessionRunner:
     def run(self, plans: Sequence[TrialPlan]) -> None:
         """Run a session of trials. Raises ``SessionCancelled`` if the user stops it."""
         with self._prepared():
-            for number, plan in enumerate(plans, start=1):
-                calibration, place = self._correct_gaze(
-                    str(number),
-                    [
-                        f"Trial {number} of {len(plans)}: look at the point in the middle until it moves.",
-                        "Then follow it with your eyes only. Keep your head still all the time.",
-                        f"{plan.stimulus.trajectory.value}, {plan.stimulus.speed_name}, "
-                        f"{plan.duration_s:.0f} seconds",
-                        "SPACE: start     ESC: quit",
-                    ],
-                )
-                self._run_trial(str(number), plan, calibration, place)
+            self._run_trials(plans)
+
+    def check_gaze(self, plans: Sequence[TrialPlan]) -> None:
+        """Run a session of trials, then show the points of the validation once more.
+
+        They follow the last trial at once, so that the correction before it is as old as at its end.
+        """
+        points = self.config.get("calibration.validation_points")
+        with self._prepared():
+            self._run_trials(plans, f"After the last trial, look at {len(points)} more points.")
+            self._show_points(points, AFTERWARDS)
+            self.writer.info["gaze_check"] = "finished"
 
     def check_speech(self, periods: Sequence[SpeechPeriod]) -> None:
         """Record the gaze at a still point, silent and speaking, instead of trials."""
@@ -329,6 +331,7 @@ class SessionRunner:
                 HeadLimits(**self.config.get("calibration.head_start_limits")),
                 [
                     "Calibration: fill the dashed outline with your head, then sit comfortably.",
+                    "If you can, rest your head against something. Keep your chin free.",
                     "Look at each point until it disappears. Move only your eyes, not your head.",
                     "SPACE: start     ESC: quit",
                 ],
@@ -378,28 +381,70 @@ class SessionRunner:
         return load_live_models(self._live_models, self.config, noise, objection)
 
     def _measure_calibration(self) -> None:
+        points = [
+            self._show_points(self.config.get("calibration.points"), CALIBRATION),
+            # As before each trial, so that the error is measured under the same conditions.
+            self._show_points([CENTER], CORRECTION),
+            self._show_points(self.config.get("calibration.validation_points"), VALIDATION),
+        ]
+        live = GazeModel(self.config.get("webcam.gaze_model"))
+        calibration, quality = self._fit(live, *points)
+        faces = [face for part in points for point in part for face in point.faces]
+        place = average_place(faces)
+        if share_in_place(faces, place, self._head_limits) < MIN_SHARE_IN_PLACE:
+            raise CalibrationError("Your head moved. Please keep it still until the last point")
+        self.calibration, self.quality, self.head_place = calibration, quality, place
+        self.other_errors = {}
+        if self._live_models is None:  # a check, which compares all gaze calculations afterwards
+            for model in GazeModel:
+                try:
+                    if model is not live:
+                        self.other_errors[model.value] = self._fit(model, *points)[1].accuracy_deg
+                except CalibrationError:
+                    pass  # simulated gaze has no face to compute it from
+
+    def _fit(
+        self,
+        model: GazeModel,
+        shown: Sequence[ShownPoint],
+        again: Sequence[ShownPoint],
+        checks: Sequence[ShownPoint],
+    ) -> tuple[ScreenCalibration, CalibrationQuality]:
+        """Calibrate one gaze calculation and measure its error."""
         minimum = self.config.get("calibration.min_samples")
-        shown = self._show_points(self.config.get("calibration.points"), CALIBRATION)
-        mouth = self._learn_mouth(shown)
-        calibration = fit_calibration(_read_points(shown, mouth), minimum)
+        mouth = None
+        if model is GazeModel.FIXED_MOUTH:
+            size = self.feed.describe().get("image_size_px") or self.config.get("webcam.frame_size_px")
+            mouth = RestingMouth.learn([face for point in shown for face in point.faces], size)
+        calibration = fit_calibration(self._read_points(shown, model, mouth), minimum)
         calibration.mouth = mouth
-        # As before each trial, so that the error is measured under the same conditions.
-        again = self._show_points([CENTER], CORRECTION)
-        calibration, _ = correct_shift(calibration, _read_points(again, mouth)[0], minimum)
-        checks = self._show_points(self.config.get("calibration.validation_points"), VALIDATION)
-        self.quality = measure_quality(
+        [center] = self._read_points(again, model, mouth)
+        calibration, _ = correct_shift(calibration, center, minimum)
+        quality = measure_quality(
             calibration,
-            _read_points(checks, mouth),
+            self._read_points(checks, model, mouth),
             minimum,
             self.screen.size_mm,
             self.config.get("calibration.viewing_distance_mm"),
         )
-        faces = [face for point in shown + again + checks for face in point.faces]
-        place = average_place(faces)
-        if share_in_place(faces, place, self._head_limits) < MIN_SHARE_IN_PLACE:
-            raise CalibrationError("Your head moved. Please keep it still until the last point")
-        self.head_place = place
-        self.calibration = calibration
+        return calibration, quality
+
+    def _read_points(
+        self, shown: Sequence[ShownPoint], model: GazeModel, mouth: RestingMouth | None
+    ) -> list[CalibrationPoint]:
+        """Return the valid gaze of a calculation at each point."""
+        # The camera delivers the gaze of the configured calculation, but with a moving mouth.
+        measured = mouth is None and model.value == self.config.get("webcam.gaze_model")
+        points = []
+        for point in shown:
+            valid = [o for o in point.observations if o.sample.valid]
+            if measured:
+                gaze = [(o.sample.x, o.sample.y) for o in valid]
+            else:
+                gaze = [repeat_gaze(o.face, model, mouth) for o in valid]
+            xy = np.array(gaze, dtype=np.float64).reshape(-1, 2)
+            points.append(CalibrationPoint(point.screen_xy, xy[np.isfinite(xy).all(axis=1)]))
+        return points
 
     def _correct_gaze(
         self, trial_id: str, lines: Sequence[str]
@@ -410,11 +455,12 @@ class SessionRunner:
             The calibration for this trial, and the head position it holds for.
         """
         minimum = self.config.get("calibration.min_samples")
+        live = GazeModel(self.config.get("webcam.gaze_model"))
         problem: list[str] = []
         while True:
             self._place_head(self.head_place, self._return_limits, [*problem, *lines])
             [shown] = self._show_points([CENTER], correction_label(trial_id))
-            [point] = _read_points([shown], self.calibration.mouth)
+            [point] = self._read_points([shown], live, self.calibration.mouth)
             try:
                 calibration, shift = correct_shift(self.calibration, point, minimum)
             except CalibrationError as error:
@@ -425,13 +471,6 @@ class SessionRunner:
             corrections = self.writer.info.setdefault("corrections", {})
             corrections[trial_id] = {"shift": shift, "head": asdict(place)}
             return calibration, place
-
-    def _learn_mouth(self, shown: Sequence[ShownPoint]) -> RestingMouth | None:
-        """Return the resting mouth if the configured gaze calculation needs it."""
-        if self.config.get("webcam.gaze_model") != GazeModel.FIXED_MOUTH.value:
-            return None
-        size = self.feed.describe().get("image_size_px") or self.config.get("webcam.frame_size_px")
-        return RestingMouth.learn([face for point in shown for face in point.faces], size)
 
     def _show_points(self, positions: Sequence[Sequence[float]], label: str) -> list[ShownPoint]:
         settle = self.config.get("calibration.settle_s")
@@ -453,26 +492,29 @@ class SessionRunner:
 
     def _describe_quality(self) -> list[str]:
         q = self.quality
-        error = (
+        errors = [
             f"Average error {q.accuracy_mm:.0f} mm ({q.accuracy_deg:.1f} degrees), "
             f"noise {q.sample_noise:.1%} of the screen width"
-        )
+        ]
+        if self.other_errors:
+            others = [f"{name} {error:.1f}" for name, error in self.other_errors.items()]
+            errors.append(f"Other gaze calculations: {', '.join(others)} degrees")
         if self._objection():
             limit = self.config.get("calibration.max_error_deg")
             if self._live_models is None:
                 model = self.config.get("webcam.gaze_model")
-                rule, skip = f"{model} can only be judged below {limit:.0f} degrees.", "anyway"
+                rule, skip = f"{model} needs an error below {limit:.0f} degrees.", "anyway"
             else:
                 rule = f"Workload is only estimated below {limit:.0f} degrees."
                 skip = "without workload estimates"
             return [
                 "Calibration too inaccurate, please repeat it",
-                error,
+                *errors,
                 rule,
                 "Keep your head still, look at the center of each point, and avoid light from behind.",
                 f"R: repeat     SPACE: continue {skip}     ESC: quit",
             ]
-        lines = ["Calibration result", error]
+        lines = ["Calibration result", *errors]
         for model in self._load_models():
             if model.estimator is None:
                 lines.append(f"{model.name}: not usable, {model.reason}")
@@ -507,24 +549,42 @@ class SessionRunner:
 
     # Trials
 
+    def _run_trials(self, plans: Sequence[TrialPlan], note: str = "") -> None:
+        for number, plan in enumerate(plans, start=1):
+            stimulus = plan.stimulus
+            lines = [
+                f"Trial {number} of {len(plans)}: look at the point in the middle until it moves.",
+                "Then follow it with your eyes only. Keep your head still all the time.",
+                f"{stimulus.trajectory.value}, {stimulus.speed_name}, {plan.duration_s:.0f} seconds",
+                "SPACE: start     ESC: quit",
+            ]
+            if note:
+                lines.insert(2, note)
+            calibration, place = self._correct_gaze(str(number), lines)
+            self._run_trial(str(number), plan, calibration, place)
+
     def _run_trial(
         self, trial_id: str, plan: TrialPlan, calibration: ScreenCalibration, place: HeadPlace
     ) -> None:
         stimulus = plan.stimulus
-        monitor = WorkloadMonitor(self.models, self.config, self._clock)
-        reference_s = max(plan.duration_s, self.config.get("stimulus.duration_s"))
-        monitor.start_trial(stimulus.extent(reference_s), stimulus.speed_name)
-        main_model = next(m for m in self.models if m.name == monitor.main_model)
         view = TrialView(
             target=(0.0, 0.0),
             simulated=self.feed.source != "webcam",
             show_feedback=self.config.get("realtime.show_feedback"),
-            model=main_model.name,
-            evidence=_evidence(main_model),
             head_place=place,
             # Where the target does not pass: inside the circle and the rectangle, above the wave.
             panel_at=(0.5, 0.13 if stimulus.trajectory is TrajectoryType.SINUSOIDAL else 0.5),
         )
+        state = MonitorState(view.indicator, "")
+        monitor = None
+        if self.models:
+            monitor = WorkloadMonitor(self.models, self.config, self._clock)
+            reference_s = max(plan.duration_s, self.config.get("stimulus.duration_s"))
+            monitor.start_trial(stimulus.extent(reference_s), stimulus.speed_name)
+            main_model = next(m for m in self.models if m.name == monitor.main_model)
+            view.model, view.evidence = main_model.name, _evidence(main_model)
+            state = MonitorState(view.indicator, "collecting data")
+        onset_s = self.config.get("preprocessing.discard_onset_s")
         trail: deque[tuple[float, float]] = deque(maxlen=TRAIL_SAMPLES)
         track = TargetTrack()
         waiting: list[Observation] = []
@@ -535,7 +595,6 @@ class SessionRunner:
             return stimulus.position(max(0.0, timestamp_s - started))
 
         self.feed.look_at(position)
-        state = MonitorState(view.indicator, "collecting data")
         last = started
         max_silence_s = self.config.get("realtime.max_gap_s")
         moved_since: float | None = None
@@ -579,7 +638,7 @@ class SessionRunner:
                     elif moved_since is None:
                         moved_since = sample.timestamp_s
                 in_place = observation.face is None or not correction
-                if sample.timestamp_s >= started + self.config.get("preprocessing.discard_onset_s"):
+                if monitor is not None and sample.timestamp_s >= started + onset_s:
                     state = monitor.update(sample, target, in_place)
                 output_latency = self._clock() - sample.timestamp_s
                 self.writer.write_sample(
@@ -609,16 +668,6 @@ class SessionRunner:
             last,
         )
         self.writer.save()
-
-
-def _read_points(shown: Sequence[ShownPoint], mouth: RestingMouth | None) -> list[CalibrationPoint]:
-    """Return the valid gaze at each point, computed again if the mouth has to be held still."""
-    points = []
-    for point in shown:
-        valid = [o for o in point.observations if o.sample.valid]
-        gaze = [(o.sample.x, o.sample.y) if mouth is None else mouth.gaze(o.face) for o in valid]
-        points.append(CalibrationPoint(point.screen_xy, np.array(gaze).reshape(-1, 2)))
-    return points
 
 
 def _evidence(model: LiveModel) -> str:

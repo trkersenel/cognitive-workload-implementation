@@ -48,6 +48,36 @@ uses. To use another one, set `webcam.camera` to a part of its name.
 
 Keys: space continues, `R` repeats the calibration, Escape or `Q` quits.
 
+### Gaze check
+
+How well does the gaze follow a target while there is nothing else to do? The check takes about three minutes and needs
+neither the dataset nor `train-live`:
+
+```bash
+python3.13 -m src.main gaze-quality
+```
+
+1. Calibrate as usual, with the head resting against something if possible. The result also lists the errors of the
+   other gaze calculations. If the chosen one stays above 3 degrees, repeat with `R`, at most twice, then continue.
+2. Follow the target in three slow trials of 26 s: a circle, a rectangle and a wave. Each starts with the point in the
+   middle.
+3. Look at four more points, which follow the last trial at once.
+
+All four gaze calculations are then compared on this recording, with and without the
+[correction before each trial](#how-it-works):
+
+| Column | Meaning |
+|---|---|
+| Error after calibration | Distance between the gaze and four points that the calibration did not use |
+| Error after trials | The same after the last trial, with the correction from before it |
+| Distance to target | Median during a trial. Contains the delay of the eyes |
+| Followed share | How far the gaze moves when the target moves, sideways and vertically. 100% is the whole way. Neither a constant shift, nor noise, nor the delay of the eyes changes it |
+
+Gaze with the head out of place is left out. A calculation is good enough if it follows at least 70% of the vertical
+movement with at most 3 degrees of error after the trials, in six trials on two different days. This was
+[fixed before the first recording](phase_2c_plan.md#3-steadier-vertical-gaze-built-not-yet-recorded).
+`gaze-quality --session recordings/<first> recordings/<second>` evaluates several recordings together.
+
 ### Speech check
 
 `gazetimation` finds the head position from six points of the face, three of which are the chin and the corners of the
@@ -293,7 +323,8 @@ the middle of the circle would be 85 mm away from it. In the second session the 
 
 **The vertical direction is weak.** The head moved up and down by about 8 mm, which is within the limits. In the
 camera image, this moves the point of `gazetimation` more than the eyes do (standard deviation 5.2 against 3.3
-pixels). The two alternatives depend less on the head position and follow more of the vertical movement:
+pixels). The two alternatives that existed then depend less on the head position and follow more of the vertical
+movement:
 
 | Calculation | Calibration error | Gaze to target, median | Followed horizontally | Followed vertically |
 |---|---|---|---|---|
@@ -310,6 +341,10 @@ pixels). The two alternatives depend less on the head position and follow more o
   the 17 with low workload, 88% do.
 - The answer is not robust. Enlarging the vertical direction to its full size afterwards also enlarges its noise. With
   the model for that noise, 8 of the 17 windows become "high".
+
+The shares are slopes over the whole trial. The [gaze check](#gaze-check) leaves out the first 2 s and removes the delay
+of the eyes. Measured like this, `gazetimation` follows 91% horizontally and 34% vertically, `gazetimation_arrow` 91%
+and 81%, `head_compensated` 89% and 55%.
 
 `gazetimation` is still the default, because this project reproduces the paper. The paper reports no webcam
 accuracy, so its result cannot be compared with these numbers.

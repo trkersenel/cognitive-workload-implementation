@@ -96,6 +96,7 @@ OLDER_SAMPLE_COLUMNS = tuple(
 )
 # Trial ids of samples outside a trial. The point shown before trial 2 has the id "correction-2".
 CALIBRATION, VALIDATION, CORRECTION = "calibration", "validation", "correction"
+AFTERWARDS = "afterwards"  # the points of the validation again, after the trials of a gaze check
 
 
 def correction_label(trial_id: str) -> str:
@@ -279,6 +280,8 @@ def replay(session: Session, live_models: Path) -> pd.DataFrame:
     Returns:
         The decisions in the format of ``predictions.csv``, without the timing columns.
     """
+    if not session.info.get("models"):
+        raise SessionError(f"{session.folder} was recorded without workload models")
     config = session_config(session)
     calibration = session.info["calibration"]
     objection = calibration.get("objection", "")

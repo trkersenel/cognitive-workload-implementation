@@ -151,6 +151,13 @@ realtime:
 study:                                # [X] the experiment of Phase 2C, see docs/phase_2c_plan.md
   trials_per_condition: 6             # of each test person
   digit_interval_s: 2.5               # [D] ten digits in a trial of 25 to 30 s [K]
+  gaze_quality:                       # for: python3.13 -m src.main gaze-quality
+    trajectories: [circular, rectangular, sinusoidal]   # one slow trial each, without a task
+    # What a gaze calculation has to reach, together with calibration.max_error_deg after the trials.
+    # Chosen before any recording, see the plan
+    min_vertical: 0.7                 # share of the target's vertical movement
+    min_trials: 6
+    min_days: 2
   speech_check:                       # for: python3.13 -m src.main speech-check
     periods: 6                        # silent and speaking in turn
     digits_per_period: 16

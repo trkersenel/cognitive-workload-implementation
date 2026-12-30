@@ -78,9 +78,10 @@ flowchart LR
 | `src/synchronization.py` | Target position at the time of a gaze sample, delay between target and gaze |
 | `src/realtime.py` | Sliding window, model decisions, majority vote, indicator state |
 | `src/recording.py` | Session files, reading and replaying them |
-| `src/study/gaze_quality.py` | Speech check: how far a spoken digit moves the gaze point of each calculation |
+| `src/study/gaze_quality.py` | Repeats every gaze calculation on a recording. Gaze check: how well each one follows a target |
+| `src/study/speech_check.py` | Speech check: how far a spoken digit moves the gaze point of each calculation |
 | `src/performance.py` | Frame rate, delays, dropped frames, processor and memory |
-| `src/app.py` | Runs a session: camera check, calibration, then trials or the speech check |
+| `src/app.py` | Runs a session: camera check, calibration, then trials, the gaze check or the speech check |
 | `src/visualization/figures.py` | Result figures |
 | `src/visualization/dashboard.py` | Window and drawing of the application |
 | `src/main.py` | Command line entry point |

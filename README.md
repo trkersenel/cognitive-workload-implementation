@@ -92,6 +92,7 @@ python3.13 -m src.main download-face-model   # 4 MB
 python3.13 -m src.main train-live            # prepares the models, about 70 s, needs the dataset
 python3.13 -m src.main camera-check          # tests the camera, records nothing
 python3.13 -m src.main realtime              # calibration and one trial
+python3.13 -m src.main gaze-quality          # how well does the gaze follow a target? About 3 minutes
 python3.13 -m src.main speech-check          # does speaking move the gaze point? About 5 minutes
 ```
 
@@ -103,7 +104,8 @@ recognizes 51% of the high workload windows. Green does not mean that workload i
 not work under these conditions, and the application says so instead of showing a result.
 
 **Speaking disturbs it.** The paper's gaze calculation uses the chin and the corners of the mouth. In a first check
-with a person, each spoken digit moved the gaze point, typically by several centimetres.
+with a person, each spoken digit moved the gaze point, typically by several centimetres. A variant that holds these
+points still is included. It is an addition of this project and not the default.
 
 [Usage, performance, deviations from the paper and limitations](docs/webcam.md)
 

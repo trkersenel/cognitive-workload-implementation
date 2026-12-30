@@ -1,8 +1,8 @@
 # Phase 2C plan: do the estimates measure workload?
 
-**Status: step 1 of 10 is done. Step 2 was recorded once, without a verdict.** The recording shows that speaking moves
-the gaze point of the paper's calculation, and that this calculation needs a stiller head than a person can hold.
-Step 3 therefore comes before the next recording.
+**Status: step 1 of 10 is done. Steps 2 and 3 are built and wait for recordings.** The first speech check gave no verdict,
+but it shows that speaking moves the gaze point of the paper's calculation, and that this calculation needs a stiller
+head than a person can hold. Step 3 adds a remedy for each, and a check that compares all gaze calculations.
 
 The webcam application of Phase 2B runs, and its gaze follows the target when the head stays in place. Whether its
 workload estimates are right is unknown. Phase 2C answers that with an experiment on people the models have never seen.
@@ -45,11 +45,11 @@ to it under its own name.
 | All four models at 30 Hz, tested on held-out people | Exists for the dataset | `src/evaluation/live_models.py` |
 | Labelled webcam trials in the format of the offline experiments | Exists, but no command uses it | `to_trials` in `src/recording.py` |
 | Workload label | Partly. `--n-back` gives all trials of a run the same label, and 0 means "no task", so repeating digits has no label of its own | `src/app.py`, `src/recording.py` |
-| Comparison of gaze calculations on one recording | Partly. The values are recorded, but the comparison was done by hand | `samples.csv` |
+| Comparison of gaze calculations on one recording | Exists | `gaze-quality`, `src/study/gaze_quality.py` |
 | Digits by ear, expected answers, score | Missing | |
 | Random order, several blocks, breaks, rating of the effort | Missing | |
 | Participant code and role (development, pilot or test) | Missing | |
-| Check of the gaze after a block | Missing | |
+| Check of the gaze after a block | Exists for the gaze check, not yet for the blocks of the experiment | `src/app.py` |
 | Evaluation over several people with frozen settings | Missing | |
 | Protocol and consent form | Missing | |
 
@@ -224,6 +224,7 @@ The number of excluded people is reported. If the application does not work for 
 | Answers | Spoken aloud | The same, unless every gaze calculation fails the speech check |
 | Models and thresholds | Four models, published thresholds | The same, plus fitted thresholds as an additional result |
 | Gaze calculation | `gazetimation` | The same, plus alternatives |
+| Correction before each trial | Not described | Added. The gaze check also reports the gaze without it |
 | Rating | NASA-TLX after each trial | One question with nine steps, as in Paas (1992), because it takes seconds |
 | Order | No task first, the rest counterbalanced | Random, including the trials without a task |
 | `repeat` condition | None | Added |
@@ -273,8 +274,8 @@ with the mouth is an error. `python3.13 -m src.main speech-check` records it and
 
 - **Files:** `src/contracts.py`, `src/eye_tracking/gaze_estimation.py` and `src/recording.py` (record the eight face points
   behind the calculation and the opening of the mouth), `src/app.py`, `src/main.py` (command `speech-check`), new
-  `src/study/gaze_quality.py`
-- **Tests:** `test_gaze_quality.py`: a simulated face with a moving chin gives the shift that was put in, a still face
+  `src/study/speech_check.py`
+- **Tests:** `test_speech_check.py`: a simulated face with a moving chin gives the shift that was put in, a still face
   gives none. `test_live.py`: older recordings stay readable
 - **Measure:** the lips show when a digit was spoken. Its shift is the largest distance of the gaze point, during that
   movement, from the line between its places just before and after. The same is measured in silence, at the same moments
@@ -295,13 +296,14 @@ with the mouth is an error. `python3.13 -m src.main speech-check` records it and
   above the limit. `head_compensated` had 17 mm (0 to 26), too close to the limit to tell
 - **Changed since:** 48 digits per condition instead of 28, because people blink more often while they speak. The measure
   and all limits are still those fixed before the first recording
-- **Next:** step 3, then a new recording. Repeating the check alone would not help `gazetimation`, because a head that
-  sinks by 2 to 3 mm is enough to spoil its calibration
+- **Next:** a new recording, now that step 3 is built. Repeating the check alone would not help `gazetimation`, because a
+  head that sinks by 2 to 3 mm is enough to spoil its calibration
 
-### 3. Steadier vertical gaze
+### 3. Steadier vertical gaze (built, not yet recorded)
 
-In the best session so far, the paper's calculation followed 87% of the horizontal but only 29% of the vertical movement.
-The first speech check shows two causes of a wrong gaze point that need different remedies:
+In the best session so far, the paper's calculation followed 87% of the horizontal but only 29% of the vertical movement
+(91% and 34% with the measure below). The first speech check shows two causes of a wrong gaze point that need different
+remedies:
 
 | Cause | Candidate | What is known |
 |---|---|---|
@@ -313,10 +315,18 @@ The first speech check shows two causes of a wrong gaze point that need differen
 `gazetimation_arrow` and `head_compensated` stay candidates as well. Every remedy is an addition of this project and not
 part of the paper, and is reported as such. The published calculation is always reported next to it.
 
-- **Files:** `src/eye_tracking/calibration.py`, `src/eye_tracking/gaze_estimation.py`, `src/study/gaze_quality.py`,
-  `src/main.py` (command `gaze-quality`), `docs/webcam.md`
+`python3.13 -m src.main gaze-quality` records a calibration, three trials without a task, one per shape, and the four
+points again. It then compares all calculations with and without the correction. [How to do it](webcam.md#gaze-check)
+
+- **Files:** `src/eye_tracking/calibration.py`, `src/eye_tracking/gaze_estimation.py`, `src/app.py`, new
+  `src/study/gaze_quality.py`, `src/main.py` (command `gaze-quality`), `docs/webcam.md`
 - **Tests:** `test_calibration.py`: the correction removes a constant shift and nothing else. `test_gaze_quality.py`: the
-  gaze computed again from a recording equals the recorded gaze
+  gaze computed again from a recording equals the recorded gaze, and a simulated face whose eyes follow half of the
+  vertical movement gets a share of 50%
+- **Measure:** the share is the slope of a straight line through the gaze against the target. The first 2 s are left out,
+  the target is delayed until it fits the gaze best, and the shares of all trials are averaged. The error is measured at
+  the four points right after the last trial, with the correction from before it, and averaged over the recordings. Gaze
+  with the head out of place is left out. All of this was fixed before the first recording with this command
 - **Rule:** chosen by the error of the gaze and the speech check, never by workload results, and only with development
   recordings
 - **Done when:** in six trials without a task on two different days, the gaze follows at least **70% of the vertical
@@ -435,8 +445,8 @@ Some numbers do not come from that command, because they need recordings of a pe
   [third session](webcam.md#sessions-with-a-person), for the middle of the screen.
 - The precision of the speech check was estimated by adding known shifts to the gaze of that session at 13 still points,
   100 checks for each size.
-- For the shift with a fixed mouth, the chin and the corners of the mouth were placed where they lay during calibration,
-  relative to the eyes, and moved with MediaPipe's head pose. The calculation of the paper did the rest.
+- The shift with a fixed mouth is the result of `gazetimation_fixed_mouth` on the recording of the first speech check. The
+  effect of the correction before a trial comes from the three calibrations in it ([details](webcam.md#how-it-works)).
 
 Real webcam gaze has more errors than this, and the numbers rest on 17 people. 15 test people are therefore a lower
 limit and not a guarantee.

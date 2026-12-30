@@ -16,7 +16,7 @@
 
 | Milestone | Result |
 |---|---|
-| M5. Webcam gaze | Runs at 30 frames per second with a real camera. With a person who keeps the head in place, the gaze is 47 mm away from the target (median) and follows 87% of its horizontal, but only 29% of its vertical movement. The paper's `gazetimation` is the default, two alternatives can be chosen |
+| M5. Webcam gaze | Runs at 30 frames per second with a real camera. With a person who keeps the head in place, the gaze is 47 mm away from the target (median) and follows 87% of its horizontal, but only 29% of its vertical movement. The paper's `gazetimation` is the default, three alternatives can be chosen |
 | M6. Real-time application | 30 frames per second, 0.8 ms per decision. Going from whole trials at 250 Hz to 8 s windows at 30 Hz lowers the Kalman model's MCC from 0.30 to 0.27, and simulated webcam noise of 2% to 0.23 |
 
 [Webcam application](webcam.md) has the details. `gazetimation` was ported instead of installed, because it does
@@ -30,7 +30,8 @@ are right. The [plan](phase_2c_plan.md) has the protocol, ten steps with tests a
 | Step | Result |
 |---|---|
 | 1. Correct the reports | Done. In the dataset, low workload trials were always silent and always came first ([details](results.md#speaking-and-the-first-trial)). `simulate-study` repeats the [numbers behind the plan](results/study_simulation.md) |
-| 2. Speech check | Recorded once, no verdict yet. Speaking moves the gaze point of the paper's calculation by several centimetres. By the [rules](phase_2c_plan.md#2-speech-check-recorded-once-no-verdict-yet), its calibration was too inaccurate to judge it, and blinks hid too many digits for the other two ([result](webcam.md#first-speech-check)). Step 3 comes next, then a new recording |
+| 2. Speech check | Recorded once, no verdict yet. Speaking moves the gaze point of the paper's calculation by several centimetres. By the [rules](phase_2c_plan.md#2-speech-check-recorded-once-no-verdict-yet), its calibration was too inaccurate to judge it, and blinks hid too many digits for the other two ([result](webcam.md#first-speech-check)). Waits for a new recording |
+| 3. Steadier vertical gaze | Built, waits for recordings. A gaze calculation that speaking hardly moves, a [correction before each trial](webcam.md#how-it-works), a narrower limit for head movements, and a [check](webcam.md#gaze-check) that compares all calculations |
 
 ## Open
 

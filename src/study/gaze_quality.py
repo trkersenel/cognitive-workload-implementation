@@ -1,34 +1,28 @@
-"""Speech check: how far does the gaze point move when a person speaks?
+"""Gaze check: how well does each gaze calculation work while a person has nothing else to do?
 
-In the study behind the dataset, people spoke in every high workload trial and were silent in every low one.
-The paper's gaze calculation finds the head position from six points of the face, three of which are the chin
-and the corners of the mouth. Speaking alone could therefore move the gaze point and look like workload.
+A recording holds everything the gaze calculations need. Each of them can therefore be repeated and
+calibrated afterwards, as if it had been used live. The speech check does this, too.
 
-In the check, a person looks at digits in the middle of the screen, silent and saying them aloud in turn.
-The eyes stay where they are, so every movement of the gaze point that goes with the mouth is an error. It
-is measured in three steps:
+In the gaze check, a person follows the target without any other task. Right after the last trial, the
+points that measure the error of a calibration are shown once more. For each calculation this gives
 
-1. The recorded lips show when the person spoke each digit.
-2. The shift of a digit is the largest distance, during this movement, between the gaze point and the
-   straight line from its place just before to its place just after. The line removes slow drifts.
-3. Gaze from a webcam is never still. The same is therefore measured in silence, at the same moments after a
-   digit appeared, and the mean square is subtracted. The result is the root of the rest. Unlike an average
-   or a median, it does not hide a few large shifts.
+* its error after the calibration and after the trials,
+* the share of the target's movement that the gaze follows, sideways and vertically,
+* the distance between gaze and target.
 
-Frames around a blink are left out: eyelids disturb the gaze whether a person speaks or not.
-
-All gaze calculations are compared on the same recording, each with its own calibration.
+As in the application, gaze with the head out of place is left out. The paper mentions no correction before
+a trial, so everything is measured with and without it.
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
-from numpy.lib.stride_tricks import sliding_window_view
 
-from src.app import SpeechPeriod
+from src.app import TrialPlan
 from src.config import Config
 from src.contracts import FaceMeasurement, FloatArray
 from src.eye_tracking.calibration import (
@@ -37,116 +31,30 @@ from src.eye_tracking.calibration import (
     CalibrationQuality,
     ScreenCalibration,
     correct_shift,
-    find_calibration_objection,
     fit_calibration,
     measure_quality,
 )
 from src.eye_tracking.gaze_estimation import GazeModel, RestingMouth, repeat_gaze
+from src.eye_tracking.head_position import find_head_correction
 from src.recording import (
+    AFTERWARDS,
     CALIBRATION,
     CORRECTION,
     VALIDATION,
     Session,
     SessionError,
+    correction_label,
     read_face,
+    read_head_rule,
     session_config,
 )
+from src.stimulus import create_stimulus
+from src.synchronization import estimate_lag
 
-SMOOTHING_FRAMES = 3
-MOVING_SHARE = 0.25  # the mouth moves while it is this far from rest, as a share of its largest distance
-PAUSE_S = 0.2  # shorter rests belong to the same word
-BASELINE_S = 0.2  # before and after the movement
-MIN_FRAMES = 3  # in each of the three parts
-BLINK_SHARE = 0.85  # below this share of the person's usual eye opening
-BLINK_MARGIN_FRAMES = 2
-RESAMPLES = 10_000
+MIN_FRAMES = 30  # usable ones in a trial, as in ``estimate_lag``
 
 
-@dataclass(frozen=True)
-class MouthMovement:
-    """Largest movement of the lips after one digit: millimetres from rest, and seconds."""
-
-    size_mm: float
-    start_s: float
-    end_s: float
-
-
-@dataclass(frozen=True)
-class SpeechShift:
-    """How far a spoken digit moves the gaze point of one calculation.
-
-    Attributes:
-        model: Name of the gaze calculation.
-        error_deg: Error of its calibration.
-        shift_mm: The shift on the screen, without the movement that also happens in silence.
-        low_mm, high_mm: 95% interval of ``shift_mm``, from drawing digits at random.
-        vertical_mm, horizontal_mm: The same for one direction only.
-        n_digits: Digits that could be measured, in the condition with fewer of them.
-        result: "passes", "fails", or why neither can be said.
-    """
-
-    model: str
-    error_deg: float
-    shift_mm: float
-    low_mm: float
-    high_mm: float
-    vertical_mm: float
-    horizontal_mm: float
-    n_digits: int
-    result: str
-
-
-@dataclass(frozen=True)
-class SpeechCheck:
-    """Result of one recording.
-
-    Attributes:
-        simulated: True if no person was in front of the camera.
-        limit_mm: Largest accepted shift.
-        n_digits: Digits shown in each of the two conditions.
-        spoken, silent: Digits with a movement of the mouth, in both conditions.
-        spoken_mm, silent_mm: Median size of the movement of the mouth, in both conditions.
-        objection: Why the recording does not count, or an empty string.
-        shifts: One entry per gaze calculation.
-    """
-
-    simulated: bool
-    limit_mm: float
-    n_digits: int
-    spoken: int
-    silent: int
-    spoken_mm: float
-    silent_mm: float
-    objection: str
-    shifts: tuple[SpeechShift, ...]
-
-
-def plan_speech_check(config: Config) -> list[SpeechPeriod]:
-    """Return silent and speaking periods in turn. The digits are the same in every check."""
-    settings = config.get("study.speech_check")
-    rng = np.random.default_rng(config.get("random_seed"))
-    periods = []
-    for number in range(settings["periods"]):
-        speaking = number % 2 == 1
-        label = f"{'speaking' if speaking else 'silent'}-{number // 2 + 1}"
-        digits = _draw_digits(rng, settings["digits_per_period"])
-        times = settings["digit_s"], settings["lead_s"]
-        periods.append(SpeechPeriod(label, speaking, digits, *times))
-    return periods
-
-
-def _draw_digits(rng: np.random.Generator, count: int) -> tuple[int, ...]:
-    """Draw each digit equally often, as far as possible, and never the same twice in a row."""
-    digits: list[int] = []
-    while len(digits) < count:
-        block = rng.permutation(10)
-        if digits and block[0] == digits[-1]:
-            block = np.roll(block, 1)
-        digits += block.tolist()
-    return tuple(digits[:count])
-
-
-# Gaze of all calculations
+# Any gaze calculation, repeated on a recording
 
 
 def read_image_size(session: Session) -> tuple[int, int]:
@@ -181,22 +89,49 @@ def _learn_mouth(session: Session, faces: list[FaceMeasurement | None]) -> Resti
 
 
 def refit_calibration(
-    session: Session, gaze: FloatArray
+    session: Session, gaze: FloatArray, corrected: bool = True
 ) -> tuple[ScreenCalibration, CalibrationQuality]:
-    """Calibrate any gaze with the recorded calibration, exactly as the application does."""
-    config = session_config(session)
-    minimum = config.get("calibration.min_samples")
-    calibration = fit_calibration(_calibration_points(session, gaze, CALIBRATION), minimum)
-    for point in _calibration_points(session, gaze, CORRECTION):  # older recordings have none
+    """Calibrate any gaze with the recorded calibration, exactly as the application does.
+
+    Without ``corrected``, the point that is shown before the error is measured is not used.
+    """
+    minimum = session_config(session).get("calibration.min_samples")
+    calibration = fit_calibration(calibration_points(session, gaze, CALIBRATION), minimum)
+    if corrected:
+        calibration = repeat_correction(session, gaze, calibration, CORRECTION)
+    return calibration, _measure_error(session, gaze, calibration, VALIDATION)
+
+
+def repeat_correction(
+    session: Session, gaze: FloatArray, calibration: ScreenCalibration, label: str
+) -> ScreenCalibration:
+    """Correct a calibration with a recorded point, exactly as the application does."""
+    minimum = session_config(session).get("calibration.min_samples")
+    for point in calibration_points(session, gaze, label):  # older recordings have none
         calibration, _ = correct_shift(calibration, point, minimum)
-    quality = measure_quality(
+    return calibration
+
+
+def _measure_error(
+    session: Session, gaze: FloatArray, calibration: ScreenCalibration, label: str
+) -> CalibrationQuality:
+    config = session_config(session)
+    return measure_quality(
         calibration,
-        _calibration_points(session, gaze, VALIDATION),
-        minimum,
+        calibration_points(session, gaze, label),
+        config.get("calibration.min_samples"),
         tuple(session.info["screen_mm"]),
         config.get("calibration.viewing_distance_mm"),
     )
-    return calibration, quality
+
+
+def calibration_points(session: Session, gaze: FloatArray, label: str) -> list[CalibrationPoint]:
+    """Collect the gaze at each point that was shown with this label."""
+    points = []
+    for position, rows in _find_visits(session, label).items():
+        xy = gaze[rows]
+        points.append(CalibrationPoint(position, xy[np.isfinite(xy).all(axis=1)]))
+    return points
 
 
 def _find_visits(session: Session, label: str) -> dict[tuple[float, float], Any]:
@@ -212,248 +147,232 @@ def _find_visits(session: Session, label: str) -> dict[tuple[float, float], Any]
     return latest
 
 
-def _calibration_points(session: Session, gaze: FloatArray, label: str) -> list[CalibrationPoint]:
-    """Collect the gaze at each point."""
-    points = []
-    for position, rows in _find_visits(session, label).items():
-        xy = gaze[rows]
-        points.append(CalibrationPoint(position, xy[np.isfinite(xy).all(axis=1)]))
-    return points
+# The gaze check
 
 
-def _find_blinks(session: Session) -> Any:
-    """Return True for the frames of a blink and the ones next to it, shape (n,)."""
-    openness = session.samples["confidence"].to_numpy(np.float64)
-    closing = ~(openness >= BLINK_SHARE * np.nanmedian(openness))
-    return np.convolve(closing, np.ones(2 * BLINK_MARGIN_FRAMES + 1), mode="same") > 0
+@dataclass(frozen=True)
+class GazeQuality:
+    """How well one gaze calculation works.
 
-
-# The shift of one digit
-
-
-def _smooth(values: FloatArray) -> FloatArray:
-    """Average neighboring frames. The result is two frames shorter."""
-    return sliding_window_view(values, SMOOTHING_FRAMES, axis=0).mean(axis=-1)
-
-
-def read_mouth(session: Session) -> FloatArray:
-    """Return the opening and the width of the mouth in millimetres for every frame, shape (n, 2).
-
-    Both are needed: some vowels open the mouth, others only round or spread the lips.
+    Attributes:
+        model: Name of the calculation.
+        corrected: Whether the point before each trial corrects the gaze, as in the application.
+        error_deg: Error after the calibration, mean over the recordings.
+        later_deg: Error after the trials, mean over the recordings.
+        distance_mm: Median distance between gaze and target in a trial, mean over the trials.
+        sideways: Share of the target's sideways movement that the gaze follows, mean over the trials.
+        vertical: The same for the vertical movement.
+        vertical_by_trial: The same for each trial.
+        result: Whether this reaches the goal, or why it could not be measured.
     """
-    s = session.samples
-    width_px = np.hypot(
-        s["left_mouth_corner_x"] - s["right_mouth_corner_x"],
-        s["left_mouth_corner_y"] - s["right_mouth_corner_y"],
-    )
-    mm_per_px = s["head_z"] / read_image_size(session)[0]
-    return np.column_stack([s["mouth_open"], width_px * mm_per_px]).astype(np.float64)
+
+    model: str
+    corrected: bool
+    error_deg: float
+    later_deg: float
+    distance_mm: float
+    sideways: float
+    vertical: float
+    vertical_by_trial: tuple[float, ...]
+    result: str
 
 
-def find_mouth_movement(time_s: FloatArray, mouth_mm: FloatArray) -> MouthMovement | None:
-    """Find when the lips left their usual position, or None if they were hardly seen.
+@dataclass(frozen=True)
+class GazeCheck:
+    """Result of one or more recordings.
 
-    Args:
-        time_s: Times of the frames after one digit, shape (n,).
-        mouth_mm: Opening and width of the mouth, shape (n, 2). NaN without a face.
+    Attributes:
+        simulated: True if no person was in front of the camera.
+        sessions: Names of the recordings.
+        n_trials: Number of trials.
+        n_days: Number of days on which they were recorded.
+        usable_share: Share of the frames in the trials with open eyes and the head in place.
+        goal: What a calculation has to reach.
+        enough: Whether there are as many trials and days as the goal needs.
+        qualities: Two entries per gaze calculation, with and without the correction.
     """
-    seen = np.isfinite(mouth_mm).all(axis=1)
-    if seen.sum() < len(seen) / 2 or seen.sum() < 2 * SMOOTHING_FRAMES:
-        return None
-    time_s, mouth_mm = _smooth(time_s[seen]), _smooth(mouth_mm[seen])
-    distance = np.linalg.norm(mouth_mm - np.median(mouth_mm, axis=0), axis=1)
-    peak = int(distance.argmax())
-    moving = np.flatnonzero(distance >= MOVING_SHARE * distance[peak])
-    words = np.split(moving, np.flatnonzero(np.diff(time_s[moving]) > PAUSE_S) + 1)
-    word = next(word for word in words if peak in word)
-    return MouthMovement(float(distance[peak]), float(time_s[word[0]]), float(time_s[word[-1]]))
+
+    simulated: bool
+    sessions: tuple[str, ...]
+    n_trials: int
+    n_days: int
+    usable_share: float
+    goal: str
+    enough: bool
+    qualities: tuple[GazeQuality, ...]
 
 
-def find_shift(time_s: FloatArray, gaze: FloatArray, start_s: float, end_s: float) -> FloatArray:
-    """Measure how far the gaze leaves the line between its places before and after a movement.
+def plan_gaze_check(config: Config) -> list[TrialPlan]:
+    """Return one slow trial without a task for each shape, as in the study."""
+    return [
+        TrialPlan(create_stimulus(config, shape, "slow"), config.get("stimulus.duration_s"), n_back=0)
+        for shape in config.get("study.gaze_quality.trajectories")
+    ]
+
+
+def measure_following(
+    time_s: FloatArray, gaze: FloatArray, target: FloatArray
+) -> tuple[float, float]:
+    """Return which share of the target's movement the gaze follows, sideways and vertically.
+
+    1 means the whole movement, 0 means that the gaze does not depend on the target. The eyes are always a
+    little late, so the target is first delayed until it fits best. The share is the slope of a straight
+    line through gaze against target. Neither a constant shift nor noise of the gaze changes it.
 
     Args:
         time_s: Times of the frames, shape (n,).
         gaze: Gaze on the screen, shape (n, 2), NaN for frames that cannot be used.
-        start_s: Start of the movement.
-        end_s: End of the movement.
+        target: Target on the screen at these times, shape (n, 2).
+    """
+    lag = estimate_lag(time_s, gaze, target)
+    seen_s = time_s - (0.0 if np.isnan(lag) else lag)
+    usable = np.isfinite(gaze).all(axis=1) & (seen_s >= time_s[0])
+    if usable.sum() < MIN_FRAMES:
+        return np.nan, np.nan
+    # Both directions at once, because they are not independent within an incomplete round.
+    seen = [np.interp(seen_s[usable], time_s, target[:, axis]) for axis in (0, 1)]
+    known = np.column_stack([*seen, np.ones(usable.sum())])
+    slopes, *_ = np.linalg.lstsq(known, gaze[usable], rcond=None)
+    return float(slopes[0, 0]), float(slopes[1, 1])
+
+
+def _find_usable_frames(session: Session) -> Any:
+    """Return True where the eyes are open and the head is in place, shape (n,).
+
+    The head is only checked during the trials and at the points after them, as compared with its place at
+    the last correction.
+    """
+    rules = {trial_id: read_head_rule(session, trial_id) for trial_id in session.trials["trial_id"]}
+    rules[AFTERWARDS] = list(rules.values())[-1]
+    usable = []
+    for row in session.samples.itertuples():
+        face, rule = read_face(row), rules.get(row.trial_id)
+        moved = face is not None and rule is not None and find_head_correction(face, *rule)
+        usable.append(bool(row.tracking_valid) and not moved)
+    return np.array(usable)
+
+
+def _measure_recording(
+    session: Session, gaze: FloatArray, usable: Any, corrected: bool
+) -> tuple[FloatArray, FloatArray]:
+    """Measure one calculation on one recording.
 
     Returns:
-        The largest distance, and the largest one in vertical and in horizontal direction, in the unit of
-        ``gaze``. NaN if too few frames can be used.
+        The errors after the calibration and after the trials in degrees, shape (2,). Then for each trial
+        the distance to the target in millimetres and the followed shares, sideways and vertically, shape
+        (n, 3).
     """
-    seen = np.isfinite(gaze).all(axis=1)
-    before = seen & (time_s >= start_s - BASELINE_S) & (time_s < start_s)
-    during = seen & (time_s >= start_s) & (time_s <= end_s)
-    after = seen & (time_s > end_s) & (time_s <= end_s + BASELINE_S)
-    if min(before.sum(), during.sum(), after.sum()) < MIN_FRAMES:
-        return np.full(3, np.nan)
-    times = [time_s[part].mean() for part in (before, after)]
-    places = np.array([gaze[part].mean(axis=0) for part in (before, after)])
-    line = [np.interp(time_s[during], times, places[:, axis]) for axis in (0, 1)]
-    away = _smooth(gaze[during] - np.column_stack(line))
-    horizontal, vertical = np.abs(away).max(axis=0)
-    return np.array([np.linalg.norm(away, axis=1).max(), vertical, horizontal])
+    samples, screen_mm = session.samples, np.array(session.info["screen_mm"], dtype=np.float64)
+    onset_s = session_config(session).get("preprocessing.discard_onset_s")
+    calibration, before = refit_calibration(session, gaze, corrected)
+    in_place = np.where(usable[:, None], gaze, np.nan)
+    trials = []
+    for trial in session.trials.itertuples():
+        if corrected:
+            label = correction_label(trial.trial_id)
+            calibration = repeat_correction(session, gaze, calibration, label)
+        begin_s = trial.start_s + onset_s
+        rows = samples[(samples["trial_id"] == trial.trial_id) & (samples["timestamp_s"] >= begin_s)]
+        target = rows[["target_x", "target_y"]].to_numpy(np.float64)
+        screen = calibration.to_screen(in_place[rows.index])
+        followed = measure_following(rows["timestamp_s"].to_numpy(np.float64), screen, target)
+        seen = np.isfinite(screen).all(axis=1)
+        distance = np.linalg.norm((screen - target)[seen] * screen_mm, axis=1)
+        trials.append([np.median(distance) if len(distance) else np.nan, *followed])
+    try:
+        later_deg = _measure_error(session, in_place, calibration, AFTERWARDS).accuracy_deg
+    except CalibrationError:
+        later_deg = np.nan
+    return np.array([before.accuracy_deg, later_deg]), np.array(trials)
 
 
-def subtract_silence(spoken: FloatArray, silent: FloatArray) -> FloatArray:
-    """Return the root mean square of the shifts beyond what silence shows, along the last axis."""
-    rest = (spoken**2).mean(axis=-1) - (silent**2).mean(axis=-1)
-    return np.sqrt(np.maximum(rest, 0.0))
+def _judge(later_deg: float, vertical: float, max_error_deg: float, min_vertical: float) -> str:
+    if np.isnan(later_deg) or np.isnan(vertical):
+        return "not measured: eyes or head were lost during a trial or after the last one"
+    missing = []
+    if vertical < min_vertical:
+        missing.append("follows too little")
+    if later_deg > max_error_deg:
+        missing.append("too inaccurate")
+    return " and ".join(missing) or "reaches the goal"
 
 
-def _draw_again(rng: np.random.Generator, values: FloatArray) -> FloatArray:
-    return values[rng.integers(0, len(values), (RESAMPLES, len(values)))]
+def evaluate_gaze_check(sessions: Sequence[Session]) -> GazeCheck:
+    """Measure every gaze calculation on all trials of one or more recordings together."""
+    names = tuple(session.info["session_id"] for session in sessions)
+    if len(set(names)) < len(names):
+        raise SessionError("The same recording was given twice")
+    for session in sessions:
+        if not session.info.get("gaze_check"):
+            raise SessionError(f"{session.folder} is not a finished gaze check")
+    config = session_config(sessions[-1])
+    settings = config.get("study.gaze_quality")
+    max_error_deg, min_vertical = config.get("calibration.max_error_deg"), settings["min_vertical"]
+    usable = [_find_usable_frames(session) for session in sessions]
+    in_trial = [s.samples["trial_id"].isin(s.trials["trial_id"]).to_numpy() for s in sessions]
 
+    qualities = []
+    for model in GazeModel:
+        gaze = [uncalibrated_gaze(session, model) for session in sessions]
+        for corrected in (True, False):
+            try:
+                measured = [
+                    _measure_recording(*recording, corrected)
+                    for recording in zip(sessions, gaze, usable, strict=True)
+                ]
+            except CalibrationError as error:
+                reason = f"not measured: {error}"
+                qualities.append(GazeQuality(model.value, corrected, *[np.nan] * 5, (), reason))
+                continue
+            error_deg, later_deg = np.mean([errors for errors, _ in measured], axis=0).tolist()
+            trials = np.vstack([trials for _, trials in measured])
+            distance_mm, sideways, vertical = trials.mean(axis=0).tolist()
+            result = _judge(later_deg, vertical, max_error_deg, min_vertical)
+            values = error_deg, later_deg, distance_mm, sideways, vertical
+            by_trial = tuple(trials[:, 2].tolist())
+            qualities.append(GazeQuality(model.value, corrected, *values, by_trial, result))
 
-# The whole check
-
-
-@dataclass(frozen=True, eq=False)
-class _Digit:
-    """One digit on the screen: the frames of its whole period, when it appeared, what the mouth did."""
-
-    frames: Any
-    shown_s: float
-    movement: MouthMovement | None
-
-    @property
-    def size_mm(self) -> float:
-        return 0.0 if self.movement is None else self.movement.size_mm
-
-
-def _read_digits(session: Session, speaking: bool) -> list[_Digit]:
-    labels = session.samples["trial_id"].to_numpy()
-    time_s = session.samples["timestamp_s"].to_numpy(np.float64)
-    mouth_mm = read_mouth(session)
-    digits = []
-    for period in session.info["speech_check"]:
-        if period["speaking"] != speaking:
-            continue
-        frames = np.flatnonzero(labels == period["label"])
-        ends = [*period["shown_s"][1:], period["end_s"]]
-        for shown_s, end_s in zip(period["shown_s"], ends, strict=True):
-            own = frames[(time_s[frames] >= shown_s) & (time_s[frames] < end_s)]
-            digits.append(_Digit(frames, shown_s, find_mouth_movement(time_s[own], mouth_mm[own])))
-    return digits
-
-
-def _measure_digits(
-    session: Session, gaze_mm: FloatArray, spoken: list[_Digit], silent: list[_Digit], least_mm: float
-) -> tuple[FloatArray, FloatArray]:
-    """Return the shifts of the spoken digits, and the same measure at the same moments in silence.
-
-    Each has the shape (3, number of digits that could be measured), see ``find_shift``.
-    """
-    time_s = session.samples["timestamp_s"].to_numpy(np.float64)
-    shifts: tuple[list[FloatArray], list[FloatArray]] = ([], [])
-    for digit, quiet in zip(spoken, silent, strict=True):
-        if digit.movement is None or digit.size_mm < least_mm:
-            continue
-        for shown, results in zip((digit, quiet), shifts):
-            later = shown.shown_s - digit.shown_s
-            span = (digit.movement.start_s + later, digit.movement.end_s + later)
-            results.append(find_shift(time_s[shown.frames], gaze_mm[shown.frames], *span))
-    arrays = [np.array(results).reshape(-1, 3).T for results in shifts]
-    return tuple(a[:, np.isfinite(a[0])] for a in arrays)
-
-
-def _judge_mouth(spoken: FloatArray, silent: FloatArray, settings: dict[str, Any]) -> str:
-    """Return why the person did not do what the check needs, or an empty string."""
-    moved, needed = int(spoken.sum()), settings["min_digits"]
-    if moved < needed:
-        return f"the mouth moved with only {moved} of {len(spoken)} spoken digits, {needed} are needed"
-    if silent.mean() > settings["max_moved_in_silence"]:
-        return f"the mouth also moved with {silent.sum()} of {len(silent)} silent digits"
-    return ""
-
-
-def judge_shift(size: float, low: float, high: float, limit: float, harmful: float) -> str:
-    """Compare a shift with the limit, unless its interval leaves room for a harmless and a harmful one."""
-    if low <= limit and high >= harmful:
-        return "unclear, the gaze is too noisy"
-    return "passes" if size <= limit else "fails"
-
-
-def evaluate_speech_check(session: Session) -> SpeechCheck:
-    """Measure the shift of every gaze calculation in a recorded speech check."""
-    if "speech_check" not in session.info:
-        raise SessionError(f"{session.folder} is not a speech check")
-    config = session_config(session)
-    settings = config.get("study.speech_check")
-    if len(session.info["speech_check"]) < settings["periods"]:
-        raise SessionError(f"The speech check in {session.folder} was stopped before its end")
-
-    spoken, silent = _read_digits(session, True), _read_digits(session, False)
-    sizes = [np.array([digit.size_mm for digit in digits]) for digits in (spoken, silent)]
-    moved = [size >= settings["min_mouth_mm"] for size in sizes]
-    screen_mm = np.array(session.info["screen_mm"], dtype=np.float64)
-    limit_mm, harmful_mm = (
-        settings[key] * float(screen_mm[1]) for key in ("max_shift", "harmful_shift")
-    )
-    blinks = _find_blinks(session)
-
-    def measure(model: GazeModel) -> SpeechShift:
-        gaze = uncalibrated_gaze(session, model)
-        try:
-            calibration, quality = refit_calibration(session, gaze)
-        except CalibrationError as error:
-            return SpeechShift(model.value, *[np.nan] * 6, 0, f"no calibration: {error}")
-        gaze_mm = calibration.to_screen(gaze) * screen_mm
-        gaze_mm[blinks] = np.nan
-        shifts = _measure_digits(session, gaze_mm, spoken, silent, settings["min_mouth_mm"])
-        measured, needed = min(part.shape[1] for part in shifts), settings["min_digits"]
-        values = np.full(5, np.nan)
-        if measured:
-            size, vertical, horizontal = subtract_silence(*shifts)
-            rng = np.random.default_rng(config.get("random_seed"))
-            drawn = subtract_silence(*(_draw_again(rng, part[0]) for part in shifts))
-            values = np.array([size, *np.percentile(drawn, [2.5, 97.5]), vertical, horizontal])
-        result = find_calibration_objection(quality, config.get("calibration.max_error_deg"))
-        if not result and measured < needed:
-            result = f"only {measured} of {len(spoken)} digits could be measured, {needed} are needed"
-        if not result:
-            result = judge_shift(*values[:3], limit_mm, harmful_mm)
-        return SpeechShift(model.value, quality.accuracy_deg, *values.tolist(), measured, result)
-
-    return SpeechCheck(
-        simulated=bool(session.info["simulated"]),
-        limit_mm=limit_mm,
-        n_digits=len(spoken),
-        spoken=int(moved[0].sum()),
-        silent=int(moved[1].sum()),
-        spoken_mm=float(np.median(sizes[0])),
-        silent_mm=float(np.median(sizes[1])),
-        objection=_judge_mouth(*moved, settings),
-        shifts=tuple(measure(model) for model in GazeModel),
+    n_trials = sum(len(session.trials) for session in sessions)
+    n_days = len({name[:10] for name in names})  # they start with the date
+    return GazeCheck(
+        simulated=any(session.info["simulated"] for session in sessions),
+        sessions=names,
+        n_trials=n_trials,
+        n_days=n_days,
+        usable_share=float(np.concatenate([u[t] for u, t in zip(usable, in_trial)]).mean()),
+        goal=f"follow {min_vertical:.0%} of the vertical movement, with an error of at most "
+        f"{max_error_deg:.0f} degrees after the trials",
+        enough=n_trials >= settings["min_trials"] and n_days >= settings["min_days"],
+        qualities=tuple(qualities),
     )
 
 
-def _mm(value: float) -> str:
-    return "-" if np.isnan(value) else f"{value:.0f} mm"
-
-
-def format_speech_check(check: SpeechCheck) -> str:
+def format_gaze_check(check: GazeCheck) -> str:
     """Return the result as text for the terminal."""
+
+    def show(value: float, form: str, unit: str = "") -> str:
+        return "-" if np.isnan(value) else f"{value:{form}}{unit}"
+
     lines = [
-        "Speech check: how far a spoken digit moves the gaze point",
+        "Gaze check: how well the gaze follows a target without a task",
         *(["SIMULATED GAZE - NOT A PERSON"] if check.simulated else []),
-        f"Mouth: moved with {check.spoken} of {check.n_digits} spoken digits "
-        f"(typically {check.spoken_mm:.1f} mm) and with {check.silent} of {check.n_digits} silent ones "
-        f"({check.silent_mm:.1f} mm)",
-        f"Limit: {check.limit_mm:.0f} mm",
+        f"Recorded: {check.n_trials} trials, days: {check.n_days}. Eyes open and head in place in "
+        f"{check.usable_share:.0%} of the frames",
+        f"Goal: {check.goal}",
         "",
-        f"{'gaze calculation':<26}{'calibration':>12}{'shift':>8}{'95% interval':>18}"
-        f"{'vertical':>10}{'sideways':>10}  result",
+        f"{'':<26}{'error after':>23}{'distance':>11}{'followed share':>27}",
+        f"{'gaze calculation':<26}{'calibration':>12}{'trials':>11}{'to target':>11}"
+        f"{'sideways':>10}{'vertical':>10}{'range':>13}  {'result' if check.enough else 'so far'}",
     ]
-    for s in check.shifts:
-        error = "-" if np.isnan(s.error_deg) else f"{s.error_deg:.1f} deg"
-        interval = "-" if np.isnan(s.low_mm) else f"{s.low_mm:.0f} to {s.high_mm:.0f} mm"
+    for q in check.qualities:
+        shares = q.vertical_by_trial if np.isfinite(q.vertical) else ()
         lines.append(
-            f"{s.model:<26}{error:>12}{_mm(s.shift_mm):>8}{interval:>18}"
-            f"{_mm(s.vertical_mm):>10}{_mm(s.horizontal_mm):>10}  "
-            f"{'does not count' if check.objection else s.result}"
+            f"{q.model if q.corrected else '  without correction':<26}"
+            f"{show(q.error_deg, '.1f', ' deg'):>12}{show(q.later_deg, '.1f', ' deg'):>11}"
+            f"{show(q.distance_mm, '.0f', ' mm'):>11}"
+            f"{show(q.sideways, '.0%'):>10}{show(q.vertical, '.0%'):>10}"
+            f"{f'{min(shares):.0%} to {max(shares):.0%}' if shares else '-':>13}  {q.result}"
         )
-    if check.objection:
-        lines += ["", f"The check does not count: {check.objection}. Please repeat it."]
+    if not check.enough:
+        lines += ["", "This is no verdict yet. The goal needs more trials, on more than one day."]
     return "\n".join(lines)

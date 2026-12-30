@@ -37,7 +37,8 @@ from src.performance import ResourceMeter, format_summary, summarize_latency, su
 from src.performance import summarize_session
 from src.recording import SessionError, SessionWriter, count_differences, read_session, replay
 from src.stimulus import create_stimulus
-from src.study.gaze_quality import (
+from src.study.gaze_quality import evaluate_gaze_check, format_gaze_check, plan_gaze_check
+from src.study.speech_check import (
     evaluate_speech_check,
     format_speech_check,
     plan_speech_check,
@@ -258,6 +259,20 @@ def run_realtime(config: Config, args: argparse.Namespace) -> None:
     show_session(folder)
 
 
+def run_gaze_check(config: Config, args: argparse.Namespace) -> None:
+    """Measure how well the gaze follows a target, in a new recording or in older ones together."""
+    folders = args.session
+    if folders is None:
+        plans = plan_gaze_check(config)
+        config = config.with_value("realtime.show_feedback", False)
+        folders = [record_session(config, lambda r: r.check_gaze(plans), None, args.simulate)]
+    check = evaluate_gaze_check([read_session(folder) for folder in folders])
+    path = folders[-1] / "gaze_quality.json"
+    path.write_text(json.dumps(asdict(check), indent=2), encoding="utf-8")
+    print(format_gaze_check(check))
+    logger.info("Result saved in %s", path)
+
+
 def run_speech_check(config: Config, args: argparse.Namespace) -> None:
     """Measure how far speaking moves the gaze point, in a new recording or in an older one."""
     folder = args.session
@@ -337,6 +352,13 @@ def build_parser() -> argparse.ArgumentParser:
     live.add_argument("--reuse-calibration", action="store_true")
     live.add_argument("--hide-feedback", action="store_true", help="show only the target")
     live.add_argument("--simulate", action="store_true", help="invented gaze instead of the camera")
+    quality = commands.add_parser(
+        "gaze-quality", help="measure how well the gaze follows a target (3 minutes)"
+    )
+    quality.add_argument(
+        "--session", type=Path, nargs="+", help="evaluate these recordings together, make no new one"
+    )
+    quality.add_argument("--simulate", action="store_true", help="invented gaze, not a person")
     speech = commands.add_parser(
         "speech-check", help="measure how far speaking moves the gaze point (5 minutes)"
     )
@@ -377,6 +399,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             train_live(config)
         elif args.command == "camera-check":
             camera_check(config, args.seconds)
+        elif args.command == "gaze-quality":
+            run_gaze_check(config, args)
         elif args.command == "speech-check":
             run_speech_check(config, args)
         elif args.command == "replay":
