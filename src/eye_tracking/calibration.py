@@ -91,11 +91,14 @@ class ScreenCalibration:
         degree: 1 or 2, or None before ``fit``.
         mouth: The person's resting mouth. If given, ``transform`` computes the gaze again from the face
             with the mouth held still (``GazeModel.FIXED_MOUTH``).
+        seen_at: For each point of the calibration, where the mapping puts the gaze that was measured
+            there. This is not exactly the point, because no simple mapping fits all of them.
     """
 
     def __init__(self) -> None:
         self.degree: int | None = None
         self.mouth: RestingMouth | None = None
+        self.seen_at: dict[tuple[float, float], tuple[float, float]] = {}
         self._center = np.zeros(2)
         self._scale = np.ones(2)
         self._coefficients = np.zeros((0, 2))
@@ -163,6 +166,7 @@ class ScreenCalibration:
             "scale": self._scale.tolist(),
             "coefficients": self._coefficients.tolist(),
             "mouth": None if self.mouth is None else self.mouth.to_dict(),
+            "seen_at": [[*point, *seen] for point, seen in self.seen_at.items()],
         }
 
     @classmethod
@@ -175,6 +179,7 @@ class ScreenCalibration:
         calibration._coefficients = np.array(values["coefficients"])
         if values.get("mouth"):
             calibration.mouth = RestingMouth(**values["mouth"])
+        calibration.seen_at = {(x, y): (u, v) for x, y, u, v in values.get("seen_at", [])}
         return calibration
 
 
@@ -186,25 +191,35 @@ def fit_calibration(points: Sequence[CalibrationPoint], min_samples: int) -> Scr
         np.array([np.median(point.camera_xy, axis=0) for point in usable]).reshape(-1, 2),
         np.array([point.screen_xy for point in usable], dtype=np.float64).reshape(-1, 2),
     )
+    for point in usable:
+        calibration.seen_at[point.screen_xy] = tuple(_find_gaze(calibration, point).tolist())
     return calibration
+
+
+def _find_gaze(calibration: ScreenCalibration, point: CalibrationPoint) -> FloatArray:
+    """Return the median gaze at a point, in screen fractions."""
+    return np.median(calibration.to_screen(point.camera_xy), axis=0)
 
 
 def correct_shift(
     calibration: ScreenCalibration, point: CalibrationPoint, min_samples: int
 ) -> tuple[ScreenCalibration, FloatArray]:
-    """Move a calibration so that the median gaze at one point lies on this point again.
+    """Move a calibration so that the gaze at one point lies where it lay during the calibration.
 
     A small head movement shifts the gaze by a similar distance everywhere on the screen, and one point
     is enough to undo that. Nothing else changes: if the gaze follows only a part of a movement, or is
-    noisy, it still does.
+    noisy, it still does. If the head has not moved, the calibration stays as it is. This would not be so
+    if the gaze were moved onto the point itself, see ``ScreenCalibration.seen_at``.
+
+    If the point was not part of the calibration, the gaze is moved onto it.
 
     Returns:
         The moved calibration, and by how much it was moved, in screen fractions.
     """
     if len(point.camera_xy) < min_samples:
         raise CalibrationError("Your eyes were not seen long enough at the point in the middle")
-    seen = np.median(calibration.to_screen(point.camera_xy), axis=0)
-    shift = np.array(point.screen_xy) - seen
+    before = calibration.seen_at.get(point.screen_xy, point.screen_xy)
+    shift = np.array(before) - _find_gaze(calibration, point)
     return calibration.moved(shift), shift
 
 

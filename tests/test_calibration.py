@@ -96,6 +96,26 @@ def test_correction_removes_a_constant_shift_and_nothing_else(bend):
     np.testing.assert_allclose(calibration.to_screen(camera_from_screen(CHECKS, bend)), before)
 
 
+def test_head_that_has_not_moved_is_not_corrected():
+    """No simple mapping fits a curved response exactly. This remaining error must not be spread."""
+    points = record(GRID, bend=60, noise=0.01)
+    calibration = fit_calibration(points, 15)
+    middle = points[GRID.index((0.5, 0.5))]
+    corrected, shift = correct_shift(calibration, middle, 15)
+    np.testing.assert_allclose(shift, 0, atol=1e-12)
+    # Later corrections still refer to the calibration, not to each other.
+    moved = CalibrationPoint((0.5, 0.5), middle.camera_xy + (5, -3))
+    once, _ = correct_shift(calibration, moved, 15)
+    twice, shift = correct_shift(correct_shift(once, moved, 15)[0], middle, 15)
+    assert np.abs(shift).max() > 0.02
+    camera = camera_from_screen(CHECKS, 60)
+    np.testing.assert_allclose(twice.to_screen(camera), calibration.to_screen(camera), atol=1e-12)
+    # A point that the calibration did not contain has no such memory.
+    other = record([(0.3, 0.3)], bend=60)[0]
+    onto, _ = correct_shift(calibration, other, 15)
+    np.testing.assert_allclose(onto.to_screen(other.camera_xy[:1]), [(0.3, 0.3)], atol=1e-9)
+
+
 def test_correction_uses_the_median_and_needs_enough_samples():
     calibration = fit_calibration(record(GRID), 15)
     xy = np.vstack([camera_from_screen([(0.5, 0.4)] * 20), camera_from_screen([(0.9, 0.9)] * 5)])

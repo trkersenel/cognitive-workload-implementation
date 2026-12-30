@@ -141,14 +141,14 @@ calibrations of three recordings, 10 mm to the side move its gaze point by about
 down by 90 to 145 mm. Distance and rotation matter much less. The four parts of the speech check show what a person
 without a support for the head can hold. The first 2 s of each part served as the reference:
 
-| Largest movement: shift, distance, rotation | Time in place, by part | Error of `gazetimation` while in place, median |
+| Largest movement: shift, distance, rotation | Time in place, by part | Shift of `gazetimation` while in place, median |
 |---|---|---|
 | 10 mm, 30 mm, 5 degrees | 100%, 100%, 100%, 100% | 37 mm |
 | **5 mm, 20 mm, 3 degrees** | 100%, 92%, 77%, 100% | 34 mm |
 | 4 mm, 15 mm, 2 degrees | 92%, 53%, 52%, 90% | 27 mm |
 | 3 mm, 10 mm, 2 degrees | 54%, 43%, 14%, 90% | 23 mm |
 
-Only 3 to 4 mm would keep the usual error below 3 degrees (29 mm), but then a trial would often have no estimate at
+Only 3 to 4 mm would keep the usual shift below 3 degrees (29 mm), but then a trial would often have no estimate at
 all, because 80% of each window must be usable. 5 mm is a compromise that stops large movements. It does not make the
 gaze accurate. **Resting the head against something helps more than any limit**, as long as the chin stays free for
 speaking. Millimetres are approximate, because the field of view of the camera is assumed.
@@ -162,24 +162,27 @@ workload is estimated. The limit is an assumption: a wrong but *constant* mappin
 something else than the eyes.
 
 **Correction before each trial.** A head never stays exactly where it was, and 1 mm moves the point of `gazetimation` by
-about 1 cm on the screen. Right before each trial, the user therefore looks at a point in the middle for 2 s. The whole
-mapping is moved until the gaze lies on this point. Eye trackers have the same procedure and call it drift correction.
-The paper does not mention one, so this is an addition of this project.
+about 1 cm on the screen. Right before each trial, the user therefore looks for 2 s at a point in the middle, which is
+also the first point of the calibration. The whole mapping is moved until the gaze lies where it lay during the
+calibration. Eye trackers have a similar procedure and call it drift correction. The paper does not mention one, so this
+is an addition of this project.
 
-It removes a shift that is the same everywhere on the screen, and nothing else: a gaze that follows only a part of a
-movement still does. It was tried on the recording of the [first speech check](#first-speech-check), which was made
-before. Each of the four points that measure the error served as the correction for the other three:
+It removes a shift that is the same everywhere on the screen, and nothing else. A gaze that follows only a part of a
+movement still does, and if the head has not moved, nothing changes. It was tried on the recording of the
+[first speech check](#first-speech-check), which was made before and contains three calibrations. Each of them was used
+for the points of the other two, first as it was, then corrected with the middle point shown there. The person had moved
+in between, so this is harder than a normal session. Error at the other 12 points, mean of the six combinations:
 
-| Calculation | Error of three calibrations, mean | With the correction |
+| Calculation | Without the correction | With it |
 |---|---|---|
-| `gazetimation` | 5.3 degrees | 2.3 degrees |
-| `gazetimation_fixed_mouth` | 6.2 degrees | 2.4 degrees |
-| `gazetimation_arrow` | 3.0 degrees | 3.3 degrees |
-| `head_compensated` | 2.6 degrees | 1.9 degrees |
+| `gazetimation` | 8.6 degrees | 4.4 degrees |
+| `gazetimation_fixed_mouth` | 10.4 degrees | 6.0 degrees |
+| `gazetimation_arrow` | 18.9 degrees | 12.2 degrees |
+| `head_compensated` | 9.3 degrees | 3.6 degrees |
 
 **It does not last.** The head keeps moving during a trial. In the four parts of that recording, each about as long as a
 trial, the person looked at the middle all the time. The gaze of `gazetimation` was 73 to 90 mm away from it without the
-correction (median of each part), and 17 to 63 mm with it.
+correction (median of each part), and 19 to 72 mm with it.
 
 **Time.** Camera, display and models share one monotonic clock. The target position is stored for every drawn
 image and interpolated at the time of each gaze sample. It is never extrapolated, and unknown if the display
