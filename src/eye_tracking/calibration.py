@@ -21,7 +21,14 @@ from pathlib import Path
 
 import numpy as np
 
-from src.contracts import UNCALIBRATED_SPACES, CoordinateSpace, FloatArray, GazeSample
+from src.contracts import (
+    UNCALIBRATED_SPACES,
+    CoordinateSpace,
+    FaceMeasurement,
+    FloatArray,
+    GazeSample,
+)
+from src.eye_tracking.gaze_estimation import RestingMouth
 from src.eye_tracking.head_position import HeadPlace
 
 DEGREES = (1, 2)  # affine (3 coefficients per axis) and quadratic (6)
@@ -75,10 +82,17 @@ def _terms(scaled_xy: FloatArray, degree: int) -> FloatArray:
 
 
 class ScreenCalibration:
-    """Polynomial mapping from uncalibrated gaze to screen fractions."""
+    """Polynomial mapping from uncalibrated gaze to screen fractions.
+
+    Attributes:
+        degree: 1 or 2, or None before ``fit``.
+        mouth: The person's resting mouth. If given, ``transform`` computes the gaze again from the face
+            with the mouth held still (``GazeModel.FIXED_MOUTH``).
+    """
 
     def __init__(self) -> None:
         self.degree: int | None = None
+        self.mouth: RestingMouth | None = None
         self._center = np.zeros(2)
         self._scale = np.ones(2)
         self._coefficients = np.zeros((0, 2))
@@ -119,13 +133,17 @@ class ScreenCalibration:
         scaled = (np.atleast_2d(camera_xy) - self._center) / self._scale
         return _terms(scaled, self.degree) @ self._coefficients
 
-    def transform(self, sample: GazeSample) -> GazeSample:
-        """Convert an uncalibrated sample to screen fractions. Lost samples stay lost."""
+    def transform(self, sample: GazeSample, face: FaceMeasurement | None = None) -> GazeSample:
+        """Convert an uncalibrated sample to screen fractions. Lost samples stay lost.
+
+        ``face`` is the face behind the sample. It is only needed with a ``mouth``.
+        """
         if sample.space not in UNCALIBRATED_SPACES:
             raise ValueError(f"Expected uncalibrated gaze, got {sample.space.value}")
         if not sample.valid:
             return replace(sample, space=CoordinateSpace.NORMALIZED)
-        x, y = self.to_screen(np.array([[sample.x, sample.y]]))[0]
+        camera_xy = (sample.x, sample.y) if self.mouth is None else self.mouth.gaze(face)
+        x, y = self.to_screen(np.array([camera_xy]))[0]
         return replace(sample, x=float(x), y=float(y), space=CoordinateSpace.NORMALIZED)
 
     def to_dict(self) -> dict[str, object]:
@@ -135,6 +153,7 @@ class ScreenCalibration:
             "center": self._center.tolist(),
             "scale": self._scale.tolist(),
             "coefficients": self._coefficients.tolist(),
+            "mouth": None if self.mouth is None else self.mouth.to_dict(),
         }
 
     @classmethod
@@ -145,6 +164,8 @@ class ScreenCalibration:
         calibration._center = np.array(values["center"])
         calibration._scale = np.array(values["scale"])
         calibration._coefficients = np.array(values["coefficients"])
+        if values.get("mouth"):
+            calibration.mouth = RestingMouth(**values["mouth"])
         return calibration
 
 

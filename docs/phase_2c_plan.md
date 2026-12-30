@@ -281,7 +281,7 @@ with the mouth is an error. `python3.13 -m src.main speech-check` records it and
   after a digit appeared. The result is the root mean square over the digits, with the mean square of silence
   subtracted. An average or a median could hide a few large shifts
 - **The check counts** if the lips moved with at least 20 of the 48 spoken digits and with at most 20% of the silent ones
-- **Done when:** the shift per spoken digit is known for all three gaze calculations, from at least 20 digits
+- **Done when:** the shift per spoken digit is known for all gaze calculations, from at least 20 digits
 - **Decision:** a calculation passes if the shift is at most **10% of the screen height** (18 mm on the laptop used so
   far). In the table above, shifts of that size raise the share of low workload trials called high by 3 percentage
   points, and shifts twice as large by 25. The result is unclear, and the check has to be repeated, if its 95% interval
@@ -305,7 +305,7 @@ The first speech check shows two causes of a wrong gaze point that need differen
 
 | Cause | Candidate | What is known |
 |---|---|---|
-| Speaking moves the chin and the corners of the mouth, and the calculation takes this for a head movement | Place these three points by the upper face. The rest of the paper's calculation stays | On the first recording, the shift falls from 115 mm to 12 mm (0 to 19). The calibration error stays at 5 to 7 degrees |
+| Speaking moves the chin and the corners of the mouth, and the calculation takes this for a head movement | Place these three points by the upper face. The rest of the paper's calculation stays | **Built** as `gazetimation_fixed_mouth`. On the first recording, the shift falls from 115 mm to 12 mm (0 to 20). The calibration error stays at 5 to 7 degrees |
 | The head moves. 1 mm shifts the gaze point of `gazetimation` by about 1 cm | A correction with the point shown before each trial, a narrower limit than today's 10 mm, a support for the head | Not tried. The support must leave the chin free, because people speak |
 
 `gazetimation_arrow` and `head_compensated` stay candidates as well. Every remedy is an addition of this project and not

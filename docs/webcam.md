@@ -63,7 +63,7 @@ python3.13 -m src.main speech-check
 3. The parts change between silent and speaking. When speaking, say each digit aloud, in your own language.
 
 The eyes stay at the same place, so a gaze point that moves with the mouth is wrong. The result is the typical shift per
-spoken digit for all three gaze calculations, without the movement that also happens in silence. Up to 10% of the
+spoken digit for all four gaze calculations, without the movement that also happens in silence. Up to 10% of the
 screen height is accepted ([how it is measured, and why 10%](phase_2c_plan.md#2-speech-check-recorded-once-no-verdict-yet)).
 No sound is recorded. `speech-check --session recordings/<session>` evaluates a recording again.
 
@@ -105,10 +105,20 @@ the camera: doing that during a read crashes OpenCV.
 | Dataset screen | 1680 x 1050 pixels | Input of the models, as in training |
 
 **Gaze.** The gaze point of `gazetimation` is used, as in the paper. It lies in the camera image and moves with the
-head, so **the head has to stay where it was during calibration** (see below). Two
-alternatives can be chosen with `webcam.gaze_model`. `gazetimation_arrow` is the same point relative to the pupil.
-`head_compensated` is a calculation of this project: it finds the center of the eyeball from the head pose, and
-follows the line through the iris to the plane of the screen.
+head, so **the head has to stay where it was during calibration** (see below). Three alternatives can be chosen with
+`webcam.gaze_model`. They are additions of this project and not part of the paper:
+
+| `webcam.gaze_model` | Calculation | Made for |
+|---|---|---|
+| `gazetimation` (default) | As in the paper | |
+| `gazetimation_fixed_mouth` | The same, but the chin and the corners of the mouth are held still on the face | Speaking |
+| `gazetimation_arrow` | The point of `gazetimation` relative to the pupil | Head movements |
+| `head_compensated` | Finds the center of the eyeball from the head pose, and follows the line through the iris to the plane of the screen | Head movements |
+
+For `gazetimation_fixed_mouth`, the application learns during the calibration where the chin and the corners of the
+mouth lie on the face of this person, as the median over all frames. Afterwards it puts them there in every frame. They
+then move only with MediaPipe's head pose, which rests on points of the eyes, the nose and the cheeks, and on none of
+the lips or the chin. While the mouth is closed, the result stays close to that of `gazetimation`.
 
 **Head position.** The paper describes no control of the head, so this is an addition. It does not change how gaze or
 workload are computed, it only decides which gaze is used.
@@ -284,9 +294,9 @@ by 13 to 27 cm. The median is 36 mm, against 7 mm in silence. The poor calibrati
 calibrations, one of them accurate to 1.7 degrees, the shift is 82 to 119 mm, and every interval starts at 39 mm or
 more.
 
-**The mouth is the cause.** The chin and the corners of the mouth were put back to where they lay during calibration,
-moving only with the upper face. The same calculation on the same recording then gives 12 mm [0, 19]. This was tried
-outside the application, which still uses the points as the paper's library does.
+**The mouth is the cause.** `gazetimation_fixed_mouth` holds the chin and the corners of the mouth where they lay during
+the calibration. The rest of the calculation is the same, and on the same recording it gives 12 mm [0, 20]. It was added
+after this recording and has the same calibration problem (6.9 degrees), so this is no verdict either.
 
 **The default calculation hardly tolerates head movements.** The calibration failed three times, with 4.9 to 5.7
 degrees. Between its points and the check of its error, the head sank by 2 to 3 mm. This explains about three quarters

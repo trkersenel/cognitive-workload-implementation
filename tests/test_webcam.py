@@ -15,14 +15,19 @@ from src.eye_tracking.feeds import SimulatedFeed, WebcamFeed
 from src.eye_tracking.gaze_estimation import (
     CORNER_TO_CENTER,
     EYE_RADIUS,
+    FACE_LANDMARKS,
+    FACE_MODEL,
     MEDIAPIPE_FIELD_OF_VIEW,
+    PUPIL_LANDMARKS,
     FaceLandmarkGazeEstimator,
     GazeModel,
     PoseFit,
+    RestingMouth,
     eye_openness,
     gazetimation_arrows,
     head_compensated_gaze,
     measure_face,
+    repeat_gaze,
 )
 from src.eye_tracking.webcam import MAX_FAILED_READS, CameraError, Frame, Webcam
 
@@ -300,10 +305,11 @@ def test_least_squares_gaze_follows_the_iris(axis):
     assert np.all(np.diff(arrows) > 0)
 
 
-def looking_at(target_mm, yaw=0.0, pitch=0.0, position=(0.0, 0.0, 550.0)):
+def looking_at(target_mm, yaw=0.0, pitch=0.0, position=(0.0, 0.0, 550.0), chin_mm=0.0):
     """Landmarks and head matrix of a head whose eyes look at a point in the plane of the camera.
 
-    All in image axes: x right, y down, z away from the camera. Angles in degrees, lengths in mm.
+    All in image axes: x right, y down, z away from the camera. Angles in degrees, lengths in mm. Speaking
+    lowers the chin by ``chin_mm`` and brings the corners of the mouth closer together by the same length.
     """
     width, height = 1280, 720
     a, b = np.radians([yaw, pitch])
@@ -321,6 +327,13 @@ def looking_at(target_mm, yaw=0.0, pitch=0.0, position=(0.0, 0.0, 550.0)):
         place(iris, center + EYE_RADIUS * sight / np.linalg.norm(sight))
         for corner, shift in zip(corners, (-14.0, 14.0)):
             place(corner, rotation @ (side + shift, 0, 0) + position)
+    # The rest of the library's face model, seen from its eye corners.
+    x, y, z = ((FACE_MODEL - FACE_MODEL[2:4].mean(axis=0)) * (-1, -1, -1)).T
+    y[1] += chin_mm
+    x[4:] -= np.sign(x[4:]) * chin_mm / 2
+    for index, point in zip(FACE_LANDMARKS, np.column_stack([x, y, z])):
+        if index not in (33, 263):
+            place(index, rotation @ point + position)
     matrix = np.eye(4)
     flip = np.diag([1.0, -1.0, -1.0])
     matrix[:3, :3] = flip @ rotation @ flip
@@ -362,6 +375,67 @@ def test_ignoring_the_head_would_miss_the_target():
     assert abs(corrected - 97) < 2 < 20 < abs(uncorrected - 97)
 
 
+def library_gaze(face):
+    landmarks = np.zeros((478, 2))
+    landmarks[list(FACE_LANDMARKS + PUPIL_LANDMARKS)] = np.reshape(face.points_px, (8, 2))
+    _, gaze = gazetimation_arrows(landmarks, 1280, 720, PoseFit.LEAST_SQUARES)
+    return gaze.mean(axis=0)
+
+
+# The library's fit has rare poses, such as {"pitch": -5}, where 0.2 pixels change its result a lot.
+HEADS = [{}, {"yaw": 6}, {"pitch": 12}, {"yaw": -3, "pitch": 9, "position": (25.0, -15.0, 620.0)}]
+
+
+@pytest.fixture(scope="module")
+def mouth():
+    """Learned from a person who speaks in two of nine frames, with the head turned a little."""
+    targets = [(x, y) for x in (-115, 0, 115) for y in (26, 97, 169)]
+    faces = [looking_at(xy, yaw=2, pitch=4, chin_mm=9 * (i > 6)) for i, xy in enumerate(targets)]
+    return RestingMouth.learn(faces, (1280, 720))
+
+
+@pytest.mark.parametrize("head", HEADS)
+def test_fixed_mouth_gives_the_gaze_of_the_library_while_the_mouth_is_closed(mouth, head):
+    face = looking_at((40, 120), **head)
+    # The library rounds to whole millimetres, which are two pixels here.
+    assert mouth.gaze(face) == pytest.approx(library_gaze(face), abs=2)
+
+
+@pytest.mark.parametrize("head", HEADS)
+def test_speaking_moves_the_gaze_of_the_library_but_not_with_a_fixed_mouth(mouth, head):
+    silent, speaking = (looking_at((40, 120), chin_mm=chin, **head) for chin in (0, 6))
+    assert mouth.gaze(speaking) == pytest.approx(mouth.gaze(silent), abs=1e-3)
+    assert np.linalg.norm(library_gaze(speaking) - library_gaze(silent)) > 10
+
+
+def test_fixed_mouth_still_follows_the_eyes(mouth):
+    left, right, up, down = (
+        mouth.gaze(looking_at(xy)) for xy in ((-60, 97), (60, 97), (0, 40), (0, 150))
+    )
+    assert right[0] - left[0] > 20 and down[1] - up[1] > 10
+
+
+def test_mouth_cannot_be_learned_without_the_points_of_the_face(mouth):
+    simulated = FaceMeasurement(0, 0, 0, 0, 0, 650, 0, 0, 0, 0)
+    assert RestingMouth.learn([simulated] * 3, (1280, 720)) is None
+    seen = [looking_at((0, 97)), simulated]
+    places = RestingMouth.learn(seen, (1280, 720)).places_mm
+    np.testing.assert_allclose(places, mouth.places_mm, atol=0.1)
+
+
+def test_gaze_of_every_calculation_can_be_repeated_from_a_measured_face(mouth):
+    face = looking_at((40, 120), yaw=3, chin_mm=4)
+    pupils = np.reshape(face.points_px, (8, 2))[6:].mean(axis=0)
+    face = replace(face, arrow_x=7.0, arrow_y=-3.0)
+    assert repeat_gaze(face, GazeModel.ARROW) == (7, -3)
+    assert repeat_gaze(face, GazeModel.GAZETIMATION) == pytest.approx(pupils + (7, -3))
+    assert repeat_gaze(face, GazeModel.HEAD_COMPENSATED) == head_compensated_gaze(face)
+    assert repeat_gaze(face, GazeModel.FIXED_MOUTH, mouth) == mouth.gaze(face)
+    assert np.isnan(repeat_gaze(face, GazeModel.FIXED_MOUTH)).all()
+    old = FaceMeasurement(0, 0, 0, 0, 0, 650, 0, 0, 7, -3)  # recorded before the points were
+    assert np.isnan(repeat_gaze(old, GazeModel.GAZETIMATION)).all()
+
+
 def test_extreme_eye_positions_stay_finite():
     face = FaceMeasurement(80, 80, 0, 0, 0, 500, 30, 30, 0, 0)
     assert np.isfinite(head_compensated_gaze(face)).all()
@@ -382,7 +456,7 @@ def test_each_gaze_model_returns_its_own_value(monkeypatch):
         sample = estimator.estimate(Frame(0, 1.0, np.zeros((720, 1280, 3), np.uint8)))
         assert sample.valid and sample.space is model.space
         results[model] = (sample.x, sample.y)
-    assert results[GazeModel.GAZETIMATION] == (655, 345)
+    assert results[GazeModel.GAZETIMATION] == results[GazeModel.FIXED_MOUTH] == (655, 345)
     assert results[GazeModel.ARROW] == (15, 45)
     assert results[GazeModel.HEAD_COMPENSATED] == (pytest.approx(0), pytest.approx(0))
 

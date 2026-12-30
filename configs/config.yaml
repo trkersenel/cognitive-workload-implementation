@@ -106,8 +106,8 @@ webcam:
   face_model_sha256: 64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff
   pose_fit: least_squares             # [X] or: library, as in gazetimation, which found no solution in
                                       # any frame of the test portrait
-  gaze_model: gazetimation            # [P] the library's gaze point, moves with the head. Or:
-                                      # gazetimation_arrow, head_compensated
+  gaze_model: gazetimation            # [P] the library's gaze point, moves with the head. Or, all [X]:
+                                      # gazetimation_fixed_mouth, gazetimation_arrow, head_compensated
   min_eye_openness: 0.5               # ASSUMPTION: below half of a normally open eye it is a blink
   record_video: false                 # [X] raw video is personal data. Only on explicit request
 

@@ -17,7 +17,7 @@ is measured in three steps:
 
 Frames around a blink are left out: eyelids disturb the gaze whether a person speaks or not.
 
-All three gaze calculations are compared on the same recording, each with its own calibration.
+All gaze calculations are compared on the same recording, each with its own calibration.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from numpy.lib.stride_tricks import sliding_window_view
 
 from src.app import SpeechPeriod
 from src.config import Config
-from src.contracts import FloatArray
+from src.contracts import FaceMeasurement, FloatArray
 from src.eye_tracking.calibration import (
     CalibrationError,
     CalibrationPoint,
@@ -40,7 +40,7 @@ from src.eye_tracking.calibration import (
     fit_calibration,
     measure_quality,
 )
-from src.eye_tracking.gaze_estimation import GazeModel, head_compensated_gaze
+from src.eye_tracking.gaze_estimation import GazeModel, RestingMouth, repeat_gaze
 from src.recording import (
     CALIBRATION,
     VALIDATION,
@@ -144,7 +144,13 @@ def _draw_digits(rng: np.random.Generator, count: int) -> tuple[int, ...]:
     return tuple(digits[:count])
 
 
-# Gaze of all three calculations
+# Gaze of all calculations
+
+
+def read_image_size(session: Session) -> tuple[int, int]:
+    """Return width and height of the camera image. The camera may not have used the requested size."""
+    size = session.info.get("camera", {}).get("image_size_px")
+    return tuple(size or session_config(session).get("webcam.frame_size_px"))
 
 
 def uncalibrated_gaze(session: Session, model: GazeModel) -> FloatArray:
@@ -154,21 +160,22 @@ def uncalibrated_gaze(session: Session, model: GazeModel) -> FloatArray:
         Shape (n, 2). NaN where no open eyes were found, or where an older recording lacks the values.
     """
     samples = session.samples
-
-    def read(x: str, y: str) -> FloatArray:
-        return samples[[x, y]].to_numpy(np.float64)
-
-    if model.value == session_config(session).get("webcam.gaze_model"):
-        gaze = read("camera_x", "camera_y")
-    elif model is GazeModel.HEAD_COMPENSATED:
-        faces = [read_face(row) for row in samples.itertuples()]
-        gaze = np.array([(np.nan,) * 2 if f is None else head_compensated_gaze(f) for f in faces])
+    recorded = GazeModel(session_config(session).get("webcam.gaze_model"))
+    if model is recorded and model is not GazeModel.FIXED_MOUTH:
+        gaze = samples[["camera_x", "camera_y"]].to_numpy(np.float64)
     else:
-        gaze = read("arrow_x", "arrow_y")
-        if model is GazeModel.GAZETIMATION:
-            left, right = (read(f"{side}_pupil_x", f"{side}_pupil_y") for side in ("left", "right"))
-            gaze = gaze + (left + right) / 2
+        faces = [read_face(row) for row in samples.itertuples()]
+        mouth = _learn_mouth(session, faces) if model is GazeModel.FIXED_MOUTH else None
+        lost = (np.nan, np.nan)
+        gaze = np.array([lost if f is None else repeat_gaze(f, model, mouth) for f in faces])
     return np.where(samples["tracking_valid"].to_numpy(bool)[:, None], gaze, np.nan)
+
+
+def _learn_mouth(session: Session, faces: list[FaceMeasurement | None]) -> RestingMouth | None:
+    """Find the resting mouth in the frames of the calibration, exactly as the application does."""
+    visits = _find_visits(session, CALIBRATION).values()
+    seen = [faces[row] for rows in visits for row in rows if faces[row] is not None]
+    return RestingMouth.learn(seen, read_image_size(session))
 
 
 def refit_calibration(
@@ -188,17 +195,23 @@ def refit_calibration(
     return calibration, quality
 
 
-def _calibration_points(session: Session, gaze: FloatArray, label: str) -> list[CalibrationPoint]:
-    """Collect the gaze at each point. If the calibration was repeated, only the last one counts."""
+def _find_visits(session: Session, label: str) -> dict[tuple[float, float], Any]:
+    """Return the rows of each point. If the calibration was repeated, only the last ones count."""
     shown = session.samples[["trial_id", "target_x", "target_y"]]
     visit = shown.ne(shown.shift()).any(axis=1).cumsum()
-    latest: dict[tuple[float, float], FloatArray] = {}
-    rows = shown[shown["trial_id"] == label]
-    for _, visited in rows.groupby(visit):
-        xy = gaze[visited.index]
-        position = (float(visited["target_x"].iloc[0]), float(visited["target_y"].iloc[0]))
-        latest[position] = xy[np.isfinite(xy).all(axis=1)]
-    return [CalibrationPoint(position, xy) for position, xy in latest.items()]
+    latest = {}
+    for _, rows in shown[shown["trial_id"] == label].groupby(visit):
+        latest[float(rows["target_x"].iloc[0]), float(rows["target_y"].iloc[0])] = rows.index
+    return latest
+
+
+def _calibration_points(session: Session, gaze: FloatArray, label: str) -> list[CalibrationPoint]:
+    """Collect the gaze at each point."""
+    points = []
+    for position, rows in _find_visits(session, label).items():
+        xy = gaze[rows]
+        points.append(CalibrationPoint(position, xy[np.isfinite(xy).all(axis=1)]))
+    return points
 
 
 def _find_blinks(session: Session) -> Any:
@@ -226,7 +239,7 @@ def read_mouth(session: Session) -> FloatArray:
         s["left_mouth_corner_x"] - s["right_mouth_corner_x"],
         s["left_mouth_corner_y"] - s["right_mouth_corner_y"],
     )
-    mm_per_px = s["head_z"] / session_config(session).get("webcam.frame_size_px")[0]
+    mm_per_px = s["head_z"] / read_image_size(session)[0]
     return np.column_stack([s["mouth_open"], width_px * mm_per_px]).astype(np.float64)
 
 
@@ -423,14 +436,14 @@ def format_speech_check(check: SpeechCheck) -> str:
         f"({check.silent_mm:.1f} mm)",
         f"Limit: {check.limit_mm:.0f} mm",
         "",
-        f"{'gaze calculation':<20}{'calibration':>12}{'shift':>8}{'95% interval':>18}"
+        f"{'gaze calculation':<26}{'calibration':>12}{'shift':>8}{'95% interval':>18}"
         f"{'vertical':>10}{'sideways':>10}  result",
     ]
     for s in check.shifts:
         error = "-" if np.isnan(s.error_deg) else f"{s.error_deg:.1f} deg"
         interval = "-" if np.isnan(s.low_mm) else f"{s.low_mm:.0f} to {s.high_mm:.0f} mm"
         lines.append(
-            f"{s.model:<20}{error:>12}{_mm(s.shift_mm):>8}{interval:>18}"
+            f"{s.model:<26}{error:>12}{_mm(s.shift_mm):>8}{interval:>18}"
             f"{_mm(s.vertical_mm):>10}{_mm(s.horizontal_mm):>10}  "
             f"{'does not count' if check.objection else s.result}"
         )

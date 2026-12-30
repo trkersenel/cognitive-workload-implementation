@@ -8,7 +8,7 @@ import pytest
 
 from src.app import SessionRunner
 from src.config import load_config
-from src.contracts import CoordinateSpace, GazeSample
+from src.contracts import GazeSample
 from src.eye_tracking.feeds import Observation, SimulatedFeed
 from src.eye_tracking.gaze_estimation import (
     EYE_BALL_CENTERS,
@@ -23,6 +23,7 @@ from src.eye_tracking.gaze_estimation import (
     PoseFit,
     gazetimation_arrows,
     measure_face,
+    repeat_gaze,
 )
 from src.main import main
 from src.recording import SessionError, SessionWriter, read_session
@@ -83,8 +84,17 @@ def look(screen_xy, chin_mm=0.0, lips_mm=0.0):
 class TalkingFace(SimulatedFeed):
     """Looks at the target. Chin and lips move for 0.4 s with each digit it has to say."""
 
-    def __init__(self, clock, chin_mm=0.0, lips_mm=6.0, always_talks=False, blink_every=0):
+    def __init__(
+        self,
+        clock,
+        chin_mm=0.0,
+        lips_mm=6.0,
+        always_talks=False,
+        blink_every=0,
+        model=GazeModel.GAZETIMATION,
+    ):
         super().__init__(clock, noise=0.0, blink_every_s=0, drop_share=0.0)
+        self.model = model
         self.chin_mm, self.lips_mm = chin_mm, lips_mm
         self.always_talks, self.blink_every = always_talks, blink_every
         self.period, self.started = None, 0.0
@@ -105,6 +115,8 @@ class TalkingFace(SimulatedFeed):
             time_s = observation.sample.timestamp_s
             opening, digit = self._opening(time_s)
             gaze, face = look(self._target(time_s), self.chin_mm * opening, self.lips_mm * opening)
+            if self.model in (GazeModel.ARROW, GazeModel.HEAD_COMPENSATED):
+                gaze = np.array(repeat_gaze(face, self.model))
             openness = 1.0
             if self.blink_every and opening > 0.99 and digit % self.blink_every == 0:
                 gaze, openness = gaze + (0, 60), 0.7  # eyelids that close halfway move the gaze point
@@ -112,7 +124,7 @@ class TalkingFace(SimulatedFeed):
                 observation.sample.frame_id,
                 time_s,
                 *gaze.tolist(),
-                CoordinateSpace.CAMERA_PX,
+                self.model.space,
                 openness,
                 True,
             )
@@ -131,15 +143,16 @@ class ToldRunner(SessionRunner):
 @pytest.fixture(scope="module")
 def record(tmp_path_factory):
     """Run a short speech check with a simulated face. The same face is only recorded once."""
-    config = load_config()
-    for name, value in {"periods": 4, "digits_per_period": 14}.items():
-        config = config.with_value(f"study.speech_check.{name}", value)
     finished = {}
 
-    def run(**face):
-        key = tuple(sorted(face.items()))
+    def run(periods=4, digits=14, **face):
+        key = (periods, digits, *sorted(face.items()))
         if key not in finished:
             folder, clock = tmp_path_factory.mktemp("speech"), FakeClock()
+            model = face.get("model", GazeModel.GAZETIMATION)
+            config = load_config().with_value("webcam.gaze_model", model.value)
+            for name, value in {"periods": periods, "digits_per_period": digits}.items():
+                config = config.with_value(f"study.speech_check.{name}", value)
             with SessionWriter(folder) as writer:
                 runner = ToldRunner(
                     config,
@@ -205,8 +218,9 @@ def test_shift_of_a_moving_chin_is_found_and_other_calculations_stay_still(recor
     assert found.low_mm <= found.shift_mm <= found.high_mm and found.n_digits == 28
     assert found.vertical_mm > 10 * found.horizontal_mm
     assert found.result == "fails" and shifts["gazetimation_arrow"].result == "fails"
-    # This calculation uses neither the chin nor the mouth.
-    assert shifts["head_compensated"].shift_mm < 1 and shifts["head_compensated"].result == "passes"
+    # One of these holds chin and mouth still, the other does not use them.
+    for model in ("gazetimation_fixed_mouth", "head_compensated"):
+        assert shifts[model].shift_mm < 1 and shifts[model].result == "passes"
 
 
 def test_lips_that_move_without_the_chin_cause_no_shift(record):
@@ -295,6 +309,30 @@ def test_gaze_of_every_calculation_is_available_whichever_was_used_live(record):
     other = {**session.info, "config": {**session.info["config"], "webcam": settings}}
     computed = uncalibrated_gaze(replace(session, info=other), GazeModel.GAZETIMATION)
     np.testing.assert_allclose(computed, recorded, atol=1e-9)
+
+
+@pytest.mark.parametrize("model", GazeModel)
+def test_gaze_computed_again_from_a_recording_equals_the_one_used_live(record, model):
+    session = record(periods=2, digits=3, chin_mm=5.0, model=model)
+    gaze = uncalibrated_gaze(session, model)
+    calibration, _ = refit_calibration(session, gaze)
+    # Here the mouth is already held still in the gaze.
+    used = session.info["calibration"]["mapping"]
+    assert (used["mouth"] is not None) == (model is GazeModel.FIXED_MOUTH)
+    assert calibration.to_dict() == {**used, "mouth": None}
+    shown = session.samples["trial_id"].str.contains("silent|speaking").to_numpy()
+    recorded = session.samples.loc[shown, ["gaze_x", "gaze_y"]].to_numpy()
+    assert len(recorded) > 400
+    np.testing.assert_allclose(calibration.to_screen(gaze[shown]), recorded, atol=1e-9)
+
+
+def test_fixed_mouth_keeps_the_live_gaze_still_while_speaking(record):
+    movement = {}
+    for model in (GazeModel.GAZETIMATION, GazeModel.FIXED_MOUTH):
+        samples = record(periods=2, digits=3, chin_mm=5.0, model=model).samples
+        speaking = samples[samples["trial_id"] == "speaking-1"]
+        movement[model] = np.ptp(speaking["gaze_y"]) * SCREEN.size_mm[1]
+    assert movement[GazeModel.FIXED_MOUTH] < 1 < 18 < movement[GazeModel.GAZETIMATION]
 
 
 def test_calibration_fitted_again_equals_the_one_used_live(record):

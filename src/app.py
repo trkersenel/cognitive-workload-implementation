@@ -32,6 +32,7 @@ from src.eye_tracking.calibration import (
     save_calibration,
 )
 from src.eye_tracking.feeds import GazeFeed, Observation
+from src.eye_tracking.gaze_estimation import GazeModel, RestingMouth
 from src.eye_tracking.head_position import (
     HeadLimits,
     HeadPlace,
@@ -93,6 +94,18 @@ class SpeechPeriod:
     digits: tuple[int, ...]
     digit_s: float
     lead_s: float
+
+
+@dataclass(frozen=True)
+class ShownPoint:
+    """What the camera saw while the person looked at one point."""
+
+    screen_xy: tuple[float, float]
+    observations: list[Observation]
+
+    @property
+    def faces(self) -> list[FaceMeasurement]:
+        return [o.face for o in self.observations if o.face is not None]
 
 
 class SessionRunner:
@@ -358,44 +371,48 @@ class SessionRunner:
 
     def _measure_calibration(self) -> None:
         minimum = self.config.get("calibration.min_samples")
-        self._calibration_faces: list[FaceMeasurement] = []
-        points = self._show_points(self.config.get("calibration.points"), CALIBRATION)
-        calibration = fit_calibration(points, minimum)
+        shown = self._show_points(self.config.get("calibration.points"), CALIBRATION)
+        mouth = self._learn_mouth(shown)
+        calibration = fit_calibration(_read_points(shown, mouth), minimum)
+        calibration.mouth = mouth
         checks = self._show_points(self.config.get("calibration.validation_points"), VALIDATION)
         self.quality = measure_quality(
             calibration,
-            checks,
+            _read_points(checks, mouth),
             minimum,
             self.screen.size_mm,
             self.config.get("calibration.viewing_distance_mm"),
         )
-        place = average_place(self._calibration_faces)
-        if share_in_place(self._calibration_faces, place, self._head_limits) < MIN_SHARE_IN_PLACE:
+        faces = [face for point in shown + checks for face in point.faces]
+        place = average_place(faces)
+        if share_in_place(faces, place, self._head_limits) < MIN_SHARE_IN_PLACE:
             raise CalibrationError("Your head moved. Please keep it still until the last point")
         self.head_place = place
         self.calibration = calibration
 
-    def _show_points(self, positions: Sequence[Sequence[float]], label: str) -> list[CalibrationPoint]:
+    def _learn_mouth(self, shown: Sequence[ShownPoint]) -> RestingMouth | None:
+        """Return the resting mouth if the configured gaze calculation needs it."""
+        if self.config.get("webcam.gaze_model") != GazeModel.FIXED_MOUTH.value:
+            return None
+        size = self.feed.describe().get("image_size_px") or self.config.get("webcam.frame_size_px")
+        return RestingMouth.learn([face for point in shown for face in point.faces], size)
+
+    def _show_points(self, positions: Sequence[Sequence[float]], label: str) -> list[ShownPoint]:
         settle = self.config.get("calibration.settle_s")
         total = settle + self.config.get("calibration.collect_s")
         points = []
         for x, y in positions:
             self.feed.look_at(lambda _, xy=(x, y): np.array(xy))
             started = self._clock()
-            collected = []
+            point = ShownPoint((x, y), [])
             while (elapsed := self._clock() - started) < total:
                 draw_target(self._canvas, (x, y), elapsed / total)
                 self._show()
                 for observation in self._poll():
-                    sample = observation.sample
-                    if not started + settle <= sample.timestamp_s <= started + total:
-                        continue
-                    self._record(label, observation, None, (x, y))
-                    if sample.valid:
-                        collected.append((sample.x, sample.y))
-                    if observation.face is not None:
-                        self._calibration_faces.append(observation.face)
-            points.append(CalibrationPoint((x, y), np.array(collected).reshape(-1, 2)))
+                    if started + settle <= observation.sample.timestamp_s <= started + total:
+                        self._record(label, observation, None, (x, y))
+                        point.observations.append(observation)
+            points.append(point)
         return points
 
     def _describe_quality(self) -> list[str]:
@@ -448,7 +465,7 @@ class SessionRunner:
                 shown_s.append(self._clock())
             for observation in self._poll():
                 if observation.sample.timestamp_s >= started:
-                    screen = self.calibration.transform(observation.sample)
+                    screen = self.calibration.transform(observation.sample, observation.face)
                     self._record(period.label, observation, screen, CENTER)
         return {**asdict(period), "shown_s": shown_s, "end_s": self._clock()}
 
@@ -513,7 +530,7 @@ class SessionRunner:
             ready = [o for o in waiting if o.sample.timestamp_s <= track.last_time]
             waiting = waiting[len(ready) :]
             for observation in ready:
-                sample = self.calibration.transform(observation.sample)
+                sample = self.calibration.transform(observation.sample, observation.face)
                 if sample.timestamp_s < started:
                     continue
                 target = track.at(sample.timestamp_s)
@@ -556,6 +573,16 @@ class SessionRunner:
             last,
         )
         self.writer.save()
+
+
+def _read_points(shown: Sequence[ShownPoint], mouth: RestingMouth | None) -> list[CalibrationPoint]:
+    """Return the valid gaze at each point, computed again if the mouth has to be held still."""
+    points = []
+    for point in shown:
+        valid = [o for o in point.observations if o.sample.valid]
+        gaze = [(o.sample.x, o.sample.y) if mouth is None else mouth.gaze(o.face) for o in valid]
+        points.append(CalibrationPoint(point.screen_xy, np.array(gaze).reshape(-1, 2)))
+    return points
 
 
 def _evidence(model: LiveModel) -> str:

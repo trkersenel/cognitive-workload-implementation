@@ -3,7 +3,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from src.contracts import CoordinateSpace, GazeSample
+from src.contracts import CoordinateSpace, FaceMeasurement, GazeSample
 from src.eye_tracking.calibration import (
     CalibrationError,
     CalibrationPoint,
@@ -14,6 +14,7 @@ from src.eye_tracking.calibration import (
     measure_quality,
     save_calibration,
 )
+from src.eye_tracking.gaze_estimation import MOUTH_DEPTHS, RestingMouth
 from src.eye_tracking.head_position import HeadPlace
 
 GRID = [(x, y) for x in (0.1, 0.5, 0.9) for y in (0.1, 0.5, 0.9)]
@@ -116,6 +117,24 @@ def test_transform_changes_the_space_and_keeps_lost_samples_lost():
     assert not lost.valid and np.isnan(lost.x)
     with pytest.raises(ValueError, match="uncalibrated"):
         calibration.transform(result)  # already on the screen
+
+
+def test_calibration_with_a_mouth_computes_the_gaze_from_the_face(tmp_path):
+    calibration = fit_calibration(record(GRID), 15)
+    places = np.column_stack([(0, 37, -37), (-120, -80, -80), MOUTH_DEPTHS])
+    calibration.mouth = RestingMouth(places, (1280, 720))
+    points = np.array([(640, 380), (640, 0), (725, 325), (555, 325), (0, 0), (0, 0), (580, 325), (700, 325)])
+    face = FaceMeasurement(0, 0, 0, 0, -20, 650, 0, 0, 0, 0, 0, tuple(points.ravel().astype(float)))
+    sample = GazeSample(0, 0.0, 999.0, 999.0, CoordinateSpace.CAMERA_PX, 1.0, True)
+    expected = calibration.to_screen([calibration.mouth.gaze(face)])[0]
+
+    path, head = tmp_path / "calibration.json", HeadPlace(0, 0, 650, 0, 0)
+    quality = measure_quality(calibration, record(CHECKS, noise=0.01), 15, SCREEN_MM, 550)
+    save_calibration(path, calibration, quality, head, {})
+    for used in (calibration, load_calibration(path, {})[0]):
+        result = used.transform(sample, face)
+        assert (result.x, result.y) == pytest.approx(tuple(expected))
+        assert not used.transform(GazeSample.lost(1, 1.0, CoordinateSpace.CAMERA_PX)).valid
 
 
 def test_uncalibrated_mapping_cannot_be_used():

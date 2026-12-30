@@ -14,8 +14,10 @@ Deviations from the library:
   points and always gives one.
 
 ``GazeModel.GAZETIMATION`` is the library's gaze point in the camera image, which also moves with the
-head. Two alternatives exist for comparison:
+head. Three alternatives exist for comparison. They are additions of this project:
 
+* ``GazeModel.FIXED_MOUTH``: the same point, computed with chin and mouth held still, see
+  ``RestingMouth``.
 * ``GazeModel.ARROW``: the same point relative to the pupil.
 * ``GazeModel.HEAD_COMPENSATED``: a calculation of its own, see ``head_compensated_gaze``.
 
@@ -25,6 +27,7 @@ behind the dataset.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from enum import Enum
 from pathlib import Path
 from typing import Any, Protocol
@@ -49,6 +52,10 @@ FACE_MODEL = np.array(
         (28.9, -28.9, -24.1),
     ]
 )
+# Chin and mouth corners, the points that move when a person speaks: their places in FACE_LANDMARKS, and
+# how far they lie in front of the outer eye corners in the library's face model.
+MOUTH_POINTS = [1, 4, 5]
+MOUTH_DEPTHS = FACE_MODEL[MOUTH_POINTS, 2] - FACE_MODEL[2:4, 2].mean()
 EYE_BALL_CENTERS = (np.array([[29.05], [32.7], [-39.5]]), np.array([[-29.05], [32.7], [-39.5]]))
 GAZE_DISTANCE = 10
 HEAD_POSE_DEPTH = 40
@@ -72,6 +79,7 @@ class GazeModel(str, Enum):
     """How gaze is computed from the landmarks."""
 
     GAZETIMATION = "gazetimation"  # the library's gaze point, as the paper uses it
+    FIXED_MOUTH = "gazetimation_fixed_mouth"  # the same with chin and mouth corners held still
     ARROW = "gazetimation_arrow"  # the same point relative to the pupil
     HEAD_COMPENSATED = "head_compensated"
 
@@ -113,10 +121,21 @@ def gazetimation_arrows(
         Pupils and gaze points in camera pixels, each of shape (2, 2), or None if the pose cannot
         be computed. Integer rounding of the 3D points is part of the library and kept.
     """
-    import cv2
-
     image_points = landmarks_px[list(FACE_LANDMARKS)].astype(np.float64)
     pupils = landmarks_px[list(PUPIL_LANDMARKS)].astype(np.float64)
+    return _compute_arrows(image_points, pupils, frame_width, frame_height, pose_fit)
+
+
+def _compute_arrows(
+    image_points: FloatArray,
+    pupils: FloatArray,
+    frame_width: int,
+    frame_height: int,
+    pose_fit: PoseFit,
+) -> tuple[FloatArray, FloatArray] | None:
+    """Do the work of ``gazetimation_arrows`` for six points of the face and two pupils."""
+    import cv2
+
     camera_matrix = np.array(
         [[frame_width, 0, frame_width / 2], [0, frame_width, frame_height / 2], [0, 0, 1]],
         dtype=np.float64,
@@ -193,6 +212,81 @@ def measure_face(
     return FaceMeasurement(*(float(value) for value in values), tuple(points.tolist()))
 
 
+def _forward(face: FaceMeasurement) -> FloatArray:
+    """Return the direction the face points to, in image axes."""
+    yaw, pitch = np.radians([face.head_yaw, face.head_pitch])
+    return np.array([np.sin(yaw) * np.cos(pitch), np.sin(pitch), -np.cos(yaw) * np.cos(pitch)])
+
+
+def _head_axes(face: FaceMeasurement) -> FloatArray:
+    """Return the axes of the head as columns, in image axes: to the person's left, up, forward."""
+    forward, roll = _forward(face), np.radians(face.head_roll)
+    side = np.array([np.cos(roll), np.sin(roll), 0.0])
+    side[2] = -(side @ forward) / forward[2]  # makes it perpendicular to forward
+    side /= np.linalg.norm(side)
+    return np.column_stack([side, np.cross(forward, side), forward])
+
+
+class RestingMouth:
+    """Where the chin and the corners of one person's mouth lie on the face while the mouth is closed.
+
+    gazetimation finds the head from six points of the face. Three of them move when a person speaks, and
+    the library takes this for a movement of the head. ``gaze`` repeats its calculation with these three
+    points held still on the face. They then only move with MediaPipe's head pose, which rests on points
+    of the eyes, the nose and the cheeks, and on none of the lips or the chin.
+
+    Attributes:
+        places_mm: Chin, left and right corner of the mouth, seen from the middle between the eyes: to the
+            person's left, up and forward, shape (3, 3).
+        image_size_px: Width and height of the camera image.
+    """
+
+    def __init__(self, places_mm: FloatArray, image_size_px: tuple[int, int]) -> None:
+        self.places_mm = np.asarray(places_mm, dtype=np.float64)
+        self.image_size_px = tuple(image_size_px)
+
+    @classmethod
+    def learn(
+        cls, faces: Sequence[FaceMeasurement], image_size_px: tuple[int, int]
+    ) -> RestingMouth | None:
+        """Take the median place over many frames, so that the mouth may be open in a few of them.
+
+        Returns None if no face has its points, as in older recordings and with simulated gaze.
+        """
+        width, height = image_size_px
+        places = []
+        for face in faces:
+            seen = np.reshape(face.points_px, (-1, 2))[MOUTH_POINTS]
+            if not np.isfinite(seen).all():
+                continue
+            # One image shows the direction of a point, but not its distance. The point lies where the
+            # line of sight reaches the depth that it has in the library's face model.
+            axes = _head_axes(face)
+            camera = -np.array([face.head_x, face.head_y, face.head_z]) @ axes
+            sight = np.column_stack([(seen - (width / 2, height / 2)) / width, np.ones(3)]) @ axes
+            steps = (MOUTH_DEPTHS - camera[2]) / sight[:, 2]
+            places.append(camera + steps[:, None] * sight)
+        return cls(np.median(places, axis=0), image_size_px) if places else None
+
+    def gaze(self, face: FaceMeasurement) -> tuple[float, float]:
+        """Return gazetimation's gaze point for this face with the mouth at rest, in camera pixels."""
+        width, height = self.image_size_px
+        points = np.reshape(face.points_px, (-1, 2))
+        placed = self.places_mm @ _head_axes(face).T + (face.head_x, face.head_y, face.head_z)
+        points[MOUTH_POINTS] = placed[:, :2] / placed[:, 2:] * width + (width / 2, height / 2)
+        n_face = len(FACE_LANDMARKS)
+        # Least squares always gives a result, see PoseFit.
+        _, gaze = _compute_arrows(
+            points[:n_face], points[n_face:], width, height, PoseFit.LEAST_SQUARES
+        )
+        x, y = gaze.mean(axis=0)
+        return float(x), float(y)
+
+    def to_dict(self) -> dict[str, object]:
+        """Return the values for saving."""
+        return {"places_mm": self.places_mm.tolist(), "image_size_px": list(self.image_size_px)}
+
+
 def head_compensated_gaze(face: FaceMeasurement) -> tuple[float, float]:
     """Compute where the line of sight meets the plane through the camera, in millimetres.
 
@@ -201,9 +295,7 @@ def head_compensated_gaze(face: FaceMeasurement) -> tuple[float, float]:
     pose, and the line from it through the iris is followed to the plane of the screen. The result is
     therefore the same whether a person looks at a point with the eyes or by turning the head.
     """
-    yaw, pitch = np.radians([face.head_yaw, face.head_pitch])
-    forward = np.array([np.sin(yaw) * np.cos(pitch), np.sin(pitch), -np.cos(yaw) * np.cos(pitch)])
-    center = np.array([face.head_x, face.head_y, face.head_z]) - CORNER_TO_CENTER * forward
+    center = np.array([face.head_x, face.head_y, face.head_z]) - CORNER_TO_CENTER * _forward(face)
     # The iris is where the ray from the camera through its pixel first meets the ball.
     ray = np.array([face.head_x + face.eye_x, face.head_y + face.eye_y, face.head_z])
     ray = ray / np.linalg.norm(ray)
@@ -213,6 +305,30 @@ def head_compensated_gaze(face: FaceMeasurement) -> tuple[float, float]:
     # A line of sight parallel to the screen would meet it nowhere. Limited to about 73 degrees.
     steps = center[2] / max(-sight[2], 0.3 * EYE_RADIUS)
     x, y = center[:2] + steps * sight[:2]
+    return float(x), float(y)
+
+
+def repeat_gaze(
+    face: FaceMeasurement, model: GazeModel, mouth: RestingMouth | None = None
+) -> tuple[float, float]:
+    """Compute the gaze of any calculation from a measured face, without its image.
+
+    Args:
+        face: The recorded face.
+        model: Which calculation to repeat.
+        mouth: Needed for ``GazeModel.FIXED_MOUTH`` only.
+
+    Returns:
+        x and y in ``model.space``. NaN if the face lacks the values, as in older recordings.
+    """
+    if model is GazeModel.HEAD_COMPENSATED:
+        return head_compensated_gaze(face)
+    if model is GazeModel.FIXED_MOUTH:
+        return (float("nan"),) * 2 if mouth is None else mouth.gaze(face)
+    x, y = face.arrow_x, face.arrow_y
+    if model is GazeModel.GAZETIMATION:
+        pupils = np.reshape(face.points_px, (-1, 2))[len(FACE_LANDMARKS) :]
+        x, y = np.array([x, y]) + pupils.mean(axis=0)
     return float(x), float(y)
 
 
@@ -231,10 +347,12 @@ def eye_openness(landmarks_px: FloatArray) -> float:
 
 
 class FaceLandmarkGazeEstimator:
-    """MediaPipe face landmarks followed by one of the two gaze calculations.
+    """MediaPipe face landmarks followed by one of the gaze calculations.
 
-    ``GAZETIMATION`` gives the mean over both eyes of the arrow from pupil to gaze point, in camera
-    pixels, ``HEAD_COMPENSATED`` a point in millimetres. ``confidence`` is ``eye_openness``.
+    ``GAZETIMATION`` gives the mean gaze point of both eyes in camera pixels, ``HEAD_COMPENSATED`` a point
+    in millimetres. ``FIXED_MOUTH`` gives the same as ``GAZETIMATION`` here, because the resting mouth is
+    only known after the calibration. ``ScreenCalibration`` then holds it still. ``confidence`` is
+    ``eye_openness``.
 
     Args:
         model_path: MediaPipe's ``face_landmarker.task``.
@@ -297,7 +415,7 @@ class FaceLandmarkGazeEstimator:
             arrow = (arrows[1] - arrows[0]).mean(axis=0)
             point = arrows[1].mean(axis=0)
         self.face = measure_face(self.landmarks_px, head_matrix, width, height, arrow)
-        if self.gaze_model is GazeModel.GAZETIMATION:
+        if self.gaze_model in (GazeModel.GAZETIMATION, GazeModel.FIXED_MOUTH):
             x, y = point
         elif self.gaze_model is GazeModel.ARROW:
             x, y = arrow
