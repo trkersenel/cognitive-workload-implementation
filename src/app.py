@@ -325,7 +325,10 @@ class SessionRunner:
         )
         self.models = self._load_models()
         if self._objection():
-            logger.warning("No workload estimates: %s", self._objection())
+            missing = "workload estimates"
+            if self._live_models is None:
+                missing = f"verdict on {self.config.get('webcam.gaze_model')}"
+            logger.warning("No %s: %s", missing, self._objection())
         self.writer.info["calibration"] = {
             **asdict(self.quality),
             "objection": self._objection(),
@@ -404,7 +407,8 @@ class SessionRunner:
         if self._objection():
             limit = self.config.get("calibration.max_error_deg")
             if self._live_models is None:
-                rule, skip = f"The result only counts below {limit:.0f} degrees.", "anyway"
+                model = self.config.get("webcam.gaze_model")
+                rule, skip = f"{model} can only be judged below {limit:.0f} degrees.", "anyway"
             else:
                 rule = f"Workload is only estimated below {limit:.0f} degrees."
                 skip = "without workload estimates"

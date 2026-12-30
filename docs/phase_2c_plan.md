@@ -25,7 +25,7 @@ to it under its own name.
 2. The experiment therefore has three conditions: no task, repeating digits at once (speaking without memory load), and
    a 3-back memory task. Workload is only claimed if the model separates the last two as well.
 3. It needs 15 test people with one session of about 30 minutes each. Fewer people allow weaker claims.
-4. The first two steps need no participants. The second is a check of three minutes that shows how much speaking moves
+4. The first two steps need no participants. The second is a check of five minutes that shows how much speaking moves
    the gaze. Its result decides how the rest is built.
 5. All settings are frozen and published before the first test person.
 
@@ -260,7 +260,7 @@ plan also had to become part of the project.
 
 ### 2. Speech check (ready, not yet run with a person)
 
-Look at a still point for four periods of 30 s, silent and speaking in turn. A digit at that point changes every 2 s, in
+Look at a still point for six periods of 34 s, silent and speaking in turn. A digit at that point changes every 2 s, in
 silence as well, so that only the speaking differs. The eyes do not move, so every movement of the gaze point that goes
 with the mouth is an error. `python3.13 -m src.main speech-check` records it and prints the result.
 [How to do it](webcam.md#speech-check)
@@ -274,7 +274,7 @@ with the mouth is an error. `python3.13 -m src.main speech-check` records it and
   movement, from the line between its places just before and after. The same is measured in silence, at the same moments
   after a digit appeared. The result is the root mean square over the digits, with the mean square of silence
   subtracted. An average or a median could hide a few large shifts
-- **The check counts** if the lips moved with at least 20 of the 28 spoken digits and with at most 20% of the silent ones
+- **The check counts** if the lips moved with at least 20 of the 48 spoken digits and with at most 20% of the silent ones
 - **Done when:** the shift per spoken digit is known for all three gaze calculations, from at least 20 digits
 - **Decision:** a calculation passes if the shift is at most **10% of the screen height** (18 mm on the laptop used so
   far). In the table above, shifts of that size raise the share of low workload trials called high by 3 percentage

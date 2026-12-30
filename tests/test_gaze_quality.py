@@ -130,8 +130,10 @@ class ToldRunner(SessionRunner):
 
 @pytest.fixture(scope="module")
 def record(tmp_path_factory):
-    """Run a complete speech check with a simulated face. The same face is only recorded once."""
+    """Run a short speech check with a simulated face. The same face is only recorded once."""
     config = load_config()
+    for name, value in {"periods": 4, "digits_per_period": 14}.items():
+        config = config.with_value(f"study.speech_check.{name}", value)
     finished = {}
 
     def run(**face):
@@ -173,12 +175,18 @@ def by_model(check):
 
 def test_plan_alternates_and_never_repeats_a_digit_at_once(config):
     periods = plan_speech_check(config)
-    assert [p.label for p in periods] == ["silent-1", "speaking-1", "silent-2", "speaking-2"]
-    assert [p.speaking for p in periods] == [False, True, False, True]
+    assert [p.label for p in periods[:4]] == ["silent-1", "speaking-1", "silent-2", "speaking-2"]
+    assert [p.speaking for p in periods] == [False, True] * 3
     for period in periods:
-        assert len(period.digits) == 14 and set(period.digits) == set(range(10))
+        assert len(period.digits) == 16 and set(period.digits) == set(range(10))
         assert all(a != b for a, b in zip(period.digits, period.digits[1:]))
     assert plan_speech_check(config) == periods
+
+
+def test_enough_digits_remain_if_blinks_hide_half_of_them(config):
+    # In the first recording with a person, 16 of 28 spoken digits could be measured.
+    spoken = sum(len(period.digits) for period in plan_speech_check(config) if period.speaking)
+    assert spoken / 2 >= config.get("study.speech_check.min_digits")
 
 
 # Complete checks
@@ -212,6 +220,15 @@ def test_blinks_while_speaking_are_not_taken_for_a_shift(record):
     shift = by_model(evaluate_speech_check(record(blink_every=5)))["gazetimation"]
     assert shift.shift_mm < 1 and shift.result == "passes"
     assert 20 <= shift.n_digits <= 28
+
+
+def test_inaccurate_calibration_gives_no_verdict(record):
+    session = record(chin_mm=5.0)
+    config = session.info["config"]
+    strict = {**config, "calibration": {**config["calibration"], "max_error_deg": 0.0}}
+    check = evaluate_speech_check(replace(session, info={**session.info, "config": strict}))
+    for shift in check.shifts:
+        assert shift.result.startswith("calibration error") and shift.n_digits == 28
 
 
 @pytest.mark.parametrize(

@@ -150,13 +150,13 @@ study:                                # [X] the experiment of Phase 2C, see docs
   trials_per_condition: 6             # of each test person
   digit_interval_s: 2.5               # [D] ten digits in a trial of 25 to 30 s [K]
   speech_check:                       # for: python3.13 -m src.main speech-check
-    periods: 4                        # silent and speaking in turn
-    digits_per_period: 14
+    periods: 6                        # silent and speaking in turn
+    digits_per_period: 16
     digit_s: 2.0                      # a spoken digit takes about half a second, then the mouth rests
     lead_s: 2.0                       # before the first digit, so that the eyes have arrived
     max_shift: 0.1                    # of the screen height. Chosen before any recording, see the plan
     harmful_shift: 0.15               # an interval from below max_shift to above this is unclear
-    min_digits: 20                    # of the 28 spoken ones. A blink can spoil some
+    min_digits: 20                    # that can be measured. Blinks hide many, most of all while speaking
     min_mouth_mm: 2.0                 # ASSUMPTION: smaller movements of the lips do not count as speaking
     max_moved_in_silence: 0.2         # share of the silent digits
   simulation:                         # for: python3.13 -m src.main simulate-study

@@ -338,7 +338,7 @@ def build_parser() -> argparse.ArgumentParser:
     live.add_argument("--hide-feedback", action="store_true", help="show only the target")
     live.add_argument("--simulate", action="store_true", help="invented gaze instead of the camera")
     speech = commands.add_parser(
-        "speech-check", help="measure how far speaking moves the gaze point (3 minutes)"
+        "speech-check", help="measure how far speaking moves the gaze point (5 minutes)"
     )
     speech.add_argument("--session", type=Path, help="evaluate this recording, make no new one")
     speech.add_argument("--simulate", action="store_true", help="invented gaze, never speaks")

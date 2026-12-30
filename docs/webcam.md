@@ -52,15 +52,15 @@ Keys: space continues, `R` repeats the calibration, Escape or `Q` quits.
 
 `gazetimation` finds the head position from six points of the face, three of which are the chin and the corners of the
 mouth. Speaking alone may therefore move the gaze point. This matters, because in the dataset only high workload trials
-contained speaking. The check measures it in about three minutes and needs neither the dataset nor `train-live`:
+contained speaking. The check measures it in about five minutes and needs neither the dataset nor `train-live`:
 
 ```bash
 python3.13 -m src.main speech-check
 ```
 
 1. Calibrate as usual.
-2. Look at the middle of the screen in four parts of 30 s. A digit appears there and changes every 2 s.
-3. Stay silent in the first and third part. In the second and fourth, say each digit aloud, in your own language.
+2. Look at the middle of the screen in six parts of 34 s. A digit appears there and changes every 2 s.
+3. The parts change between silent and speaking. When speaking, say each digit aloud, in your own language.
 
 The eyes stay at the same place, so a gaze point that moves with the mouth is wrong. The result is the typical shift per
 spoken digit for all three gaze calculations, without the movement that also happens in silence. Up to 10% of the

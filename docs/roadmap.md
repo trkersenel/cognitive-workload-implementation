@@ -30,7 +30,7 @@ are right. The [plan](phase_2c_plan.md) has the protocol, ten steps with tests a
 | Step | Result |
 |---|---|
 | 1. Correct the reports | Done. In the dataset, low workload trials were always silent and always came first ([details](results.md#speaking-and-the-first-trial)). `simulate-study` repeats the [numbers behind the plan](results/study_simulation.md) |
-| 2. Speech check | Ready to run, no result yet. `speech-check` measures in three minutes how far speaking moves the gaze point, for all three gaze calculations. Tested with a simulated face only ([rules](phase_2c_plan.md#2-speech-check-ready-not-yet-run-with-a-person)) |
+| 2. Speech check | Ready to run, no result yet. `speech-check` measures in five minutes how far speaking moves the gaze point, for all three gaze calculations. Tested with a simulated face only ([rules](phase_2c_plan.md#2-speech-check-ready-not-yet-run-with-a-person)) |
 
 ## Open
 
